@@ -4,10 +4,11 @@ import { AlertCircle, ArrowRight, Lock, Mail, Sprout } from 'lucide-react';
 import { ROLES } from '../config/navigation';
 import { useAuth } from '../context/AuthContext';
 
-// Clearly labeled local seed accounts from backend/app/db/mock_store.py (DATA_SOURCE="mock")
+// Seeded accounts from backend/app/db/mock_store.py (Mock Mode & LocalStack Demo)
 const MOCK_DEMO_ACCOUNTS = [
   { label: 'Donor', email: 'meera@kulkarnitextiles.org', roleHint: 'Kulkarni Apparel' },
-  { label: 'Verified NGO', email: 'ananya@sakshamlivelihoods.org', roleHint: 'Saksham Collective' },
+  { label: 'NGO 1', email: 'ananya@sakshamlivelihoods.org', roleHint: 'Saksham Collective' },
+  { label: 'NGO 2', email: 'rohan@himachalwinter.org', roleHint: 'Himachal Winter' },
   { label: 'Admin', email: 'admin@udaanbank.org', roleHint: 'UDAAN Foundation' },
 ];
 
@@ -19,7 +20,7 @@ export default function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
 
-  const isMockMode = health?.data_source === 'mock';
+  const showDemoAccounts = health?.data_source === 'mock' || Boolean(health?.localstack);
 
   const submitLogin = async (email, password) => {
     setSubmitting(true);
@@ -56,15 +57,15 @@ export default function LoginPage() {
 
         <div className="max-w-md">
           <p className="text-xs font-semibold tracking-wider text-[#E09B6B] uppercase">
-            Social-Impact Infrastructure
+            Winter Relief &amp; Livelihood Infrastructure
           </p>
           <h1 className="mt-3 font-serif text-4xl leading-tight text-white">
-            Connect productive equipment with livelihoods that endure.
+            Deliver winter warmth and productive assets without double-claims.
           </h1>
           <p className="mt-4 text-sm leading-relaxed text-[#B2C0BB]">
-            Donors list underutilized machinery, partner NGOs match assets to verified
-            women, youth, and artisan collectives, and monthly income outcomes are tracked
-            transparently.
+            Donors list blankets, jackets, shelter heaters, and equipment; partner NGOs
+            atomically reserve supplies for night shelters and community collectives via
+            DynamoDB transactions.
           </p>
         </div>
 
@@ -140,12 +141,12 @@ export default function LoginPage() {
             </button>
           </form>
 
-          {isMockMode && (
+          {showDemoAccounts && (
             <div className="mt-6 rounded-xl border border-dashed border-[#D8D5CC] bg-[#FAF9F6] p-4">
               <p className="text-[11px] font-semibold tracking-wide text-[#5C615B] uppercase">
-                Local Mock Seed Accounts (Password: Udaan@123)
+                {health?.localstack ? 'LocalStack Seed Accounts' : 'Local Mock Seed Accounts'} (Password: Udaan@123)
               </p>
-              <div className="mt-2.5 grid grid-cols-3 gap-2">
+              <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {MOCK_DEMO_ACCOUNTS.map((acct) => (
                   <button
                     key={acct.email}

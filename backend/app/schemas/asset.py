@@ -7,6 +7,9 @@ from pydantic import Field
 from app.schemas.common import UdaanSchema
 
 AssetCategory = Literal[
+    "winter_blankets",
+    "warm_clothing",
+    "winter_heating",
     "tailoring",
     "agriculture",
     "dairy",
@@ -15,7 +18,7 @@ AssetCategory = Literal[
     "artisan_tools",
 ]
 AssetCondition = Literal["new", "good", "refurbished"]
-AssetStatus = Literal["available", "claimed", "deployed", "maintenance"]
+AssetStatus = Literal["available", "reserved", "claimed", "deployed", "maintenance"]
 
 
 class AssetCreate(UdaanSchema):
@@ -63,6 +66,7 @@ class AssetResponse(UdaanSchema):
     estimated_value_inr: int
     location: str
     status: AssetStatus
+    active_claim_id: str | None = None
     description: str
     image_s3_key: str | None = None
     # Computed dynamically via S3 presigned GET URL (never stored in DynamoDB)

@@ -2,6 +2,7 @@ import { formatLabel } from '../../services/api';
 
 const STATUS_STYLES = {
   available: 'bg-emerald-50 text-emerald-800 ring-emerald-200/80',
+  reserved: 'bg-indigo-50 text-indigo-800 ring-indigo-200/80',
   active: 'bg-emerald-50 text-emerald-800 ring-emerald-200/80',
   verified: 'bg-emerald-50 text-emerald-800 ring-emerald-200/80',
   approved: 'bg-emerald-50 text-emerald-800 ring-emerald-200/80',

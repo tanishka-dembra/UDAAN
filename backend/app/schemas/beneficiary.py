@@ -7,6 +7,7 @@ from pydantic import Field
 from app.schemas.common import UdaanSchema
 
 DemographicGroup = Literal[
+    "winter_shelter",
     "woman_entrepreneur",
     "youth",
     "skilled_artisan",

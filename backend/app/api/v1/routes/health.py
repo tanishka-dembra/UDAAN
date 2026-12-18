@@ -29,10 +29,13 @@ def health_check(settings: Settings = Depends(get_settings)) -> dict:
         "service": settings.app_name,
         "environment": settings.app_env,
         "data_source": settings.data_source,
+        "localstack": settings.is_localstack,
         "aws_region": settings.aws_region,
         "integrations": {
             "dynamodb": db_status,
             "s3_media_storage": s3_status,
-            "bedrock_ai_matching": "planned_stage_3",
+            "atomic_transactions": "dynamodb_transact_write_items"
+            if settings.data_source == "dynamodb"
+            else "mock_thread_lock",
         },
     }

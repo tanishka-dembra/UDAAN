@@ -98,7 +98,7 @@ export default function DonorDashboard() {
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
         <Panel
           title="My Contributed Assets"
-          subtitle="Equipment visibility across available, claimed, and deployed stages"
+          subtitle="Equipment visibility across available, reserved, claimed, and deployed stages"
           className="lg:col-span-2"
           action={
             <Link to="/assets" className="text-xs font-semibold text-[#0F4C45] hover:underline">

@@ -11,6 +11,9 @@ import { useAuth } from '../context/AuthContext';
 import { formatInr, formatLabel, resolveMediaUrl, udaanApi } from '../services/api';
 
 const CATEGORIES = [
+  'winter_blankets',
+  'warm_clothing',
+  'winter_heating',
   'tailoring',
   'agriculture',
   'dairy',
@@ -81,6 +84,7 @@ export default function AssetsPage() {
   // Status update confirmation
   const [statusConfirm, setStatusConfirm] = useState(null);
   const [statusBusy, setStatusBusy] = useState(false);
+  const [actionError, setActionError] = useState(null);
 
   const loadAssets = useCallback(async () => {
     setState((prev) => ({ ...prev, loading: true, error: null }));
@@ -216,6 +220,7 @@ export default function AssetsPage() {
   const executeStatusChange = async () => {
     if (!statusConfirm) return;
     setStatusBusy(true);
+    setActionError(null);
     try {
       await udaanApi.updateAssetStatus(
         statusConfirm.asset.asset_id,
@@ -225,7 +230,10 @@ export default function AssetsPage() {
       await loadAssets();
     } catch (err) {
       setStatusConfirm(null);
-      setState((prev) => ({ ...prev, error: err.message }));
+      setActionError(err.message);
+      if (err.status === 409) {
+        await loadAssets();
+      }
     } finally {
       setStatusBusy(false);
     }
@@ -418,6 +426,20 @@ export default function AssetsPage() {
         </Panel>
       )}
 
+      {actionError && (
+        <div className="mb-4 flex items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800">
+          <span>{actionError}</span>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            className="rounded p-0.5 text-rose-700 hover:bg-rose-100"
+            aria-label="Dismiss error"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
       <Panel
         title="Asset Directory"
         subtitle={`${state.items.length} asset batch(es) shown`}
@@ -456,6 +478,7 @@ export default function AssetsPage() {
             >
               <option value="">All Statuses</option>
               <option value="available">Available</option>
+              <option value="reserved">Reserved</option>
               <option value="claimed">Claimed</option>
               <option value="deployed">Deployed</option>
               <option value="maintenance">Maintenance</option>

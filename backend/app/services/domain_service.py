@@ -3,7 +3,7 @@
 from typing import Any
 
 from app.core.exceptions import ConflictError, ForbiddenError
-from app.repositories.base import TableRepository, utc_now_iso
+from app.repositories.base import ClaimTransactionRepository, TableRepository, utc_now_iso
 from app.schemas.asset import AssetCreate, AssetStatus
 from app.schemas.beneficiary import BeneficiaryCreate
 from app.schemas.claim import ClaimCreate, ClaimStatus
@@ -11,6 +11,14 @@ from app.schemas.impact import ImpactRecordCreate
 from app.schemas.user import UserStatus
 from app.services.auth_service import sanitize_user
 from app.services.storage_service import StorageService
+
+_ALLOWED_CLAIM_TRANSITIONS: dict[str, set[str]] = {
+    "pending_review": {"approved", "rejected"},
+    "approved": {"in_transit", "delivered"},
+    "in_transit": {"delivered"},
+    "delivered": set(),
+    "rejected": set(),
+}
 
 
 class DomainService:
@@ -23,6 +31,7 @@ class DomainService:
     ) -> None:
         self.repos = repos
         self.storage = storage
+        self.claim_tx = ClaimTransactionRepository(repos)
 
     # ------------------------------------------------------------------
     # Helpers
@@ -117,6 +126,7 @@ class DomainService:
             **payload.model_dump(exclude={"donor_id"}),
             "donor_id": donor_id,
             "status": "available",
+            "active_claim_id": None,
             "created_at": now,
             "updated_at": now,
         }
@@ -126,8 +136,10 @@ class DomainService:
         self, asset_id: str, next_status: AssetStatus, current_user: dict[str, Any]
     ) -> dict[str, Any]:
         self.assert_can_manage_asset(asset_id, current_user)
-        updated = self.repos["assets"].update_fields(
-            asset_id, {"status": next_status, "updated_at": utc_now_iso()}
+        updated = self.claim_tx.update_asset_availability(
+            asset_id=asset_id,
+            next_status=next_status,
+            now=utc_now_iso(),
         )
         return self.enrich_asset(updated)
 
@@ -245,84 +257,74 @@ class DomainService:
     def create_claim(
         self, payload: ClaimCreate, current_user: dict[str, Any]
     ) -> dict[str, Any]:
-        if current_user["role"] == "ngo":
+        role = current_user.get("role")
+        if role == "ngo":
             if current_user.get("status") != "active":
                 raise ForbiddenError(
                     "Your NGO account is pending Admin verification before submitting claims."
                 )
+            # Always derive ngo_id from the authenticated JWT user, never client input
             ngo_id = current_user["user_id"]
-        else:
+        elif role == "admin":
             ngo_id = payload.ngo_id or current_user["user_id"]
             ngo_user = self.repos["users"].get_by_id(ngo_id)
             if ngo_user.get("status") != "active":
                 raise ConflictError("Target NGO account must be active before claiming.")
+            if payload.ngo_id and ngo_user.get("role") != "ngo":
+                raise ConflictError("Claims must target an active NGO account.")
+        else:
+            raise ForbiddenError("Only active NGOs or Admins can submit asset claims.")
 
-        asset = self.repos["assets"].get_by_id(payload.asset_id)
         beneficiary = self.repos["beneficiaries"].get_by_id(payload.beneficiary_id)
-
         if beneficiary.get("ngo_id") != ngo_id:
             raise ForbiddenError(
                 "You can only claim assets for beneficiaries registered under your NGO."
             )
 
+        # Prior read validates existence; actual concurrency safety is enforced
+        # atomically by DynamoDB TransactWriteItems (or mock lock critical section).
+        asset = self.repos["assets"].get_by_id(payload.asset_id)
         if asset.get("status") != "available":
-            raise ConflictError(
-                f"Asset '{payload.asset_id}' is currently '{asset.get('status')}' and cannot be claimed."
-            )
+            raise ConflictError("This asset is no longer available for claiming.")
 
         now = utc_now_iso()
-        record = {
-            **payload.model_dump(exclude={"ngo_id"}),
+        claim_payload = {
+            **payload.model_dump(exclude={"ngo_id", "asset_id"}),
             "ngo_id": ngo_id,
-            "status": "pending_review",
-            "requested_at": now,
-            "updated_at": now,
         }
-        return self.repos["claims"].create_item(record)
+        return self.claim_tx.reserve_asset_and_create_claim(
+            asset_id=payload.asset_id,
+            claim_payload=claim_payload,
+            now=now,
+        )
 
     def update_claim_status(
         self, claim_id: str, next_status: ClaimStatus, current_user: dict[str, Any]
     ) -> dict[str, Any]:
         claim = self.repos["claims"].get_by_id(claim_id)
-        role = current_user["role"]
+        role = current_user.get("role")
 
         if role == "ngo":
             if claim.get("ngo_id") != current_user["user_id"]:
                 raise ForbiddenError("You can only update your own NGO claims.")
-            if next_status != "delivered" or claim.get("status") not in {"approved", "in_transit"}:
+            if next_status != "delivered":
                 raise ForbiddenError(
                     "NGOs may only mark an approved or in-transit claim as delivered."
                 )
         elif role != "admin":
             raise ForbiddenError("Only Admins or the claiming NGO can update claim status.")
 
-        now = utc_now_iso()
-        updated_claim = self.repos["claims"].update_fields(
-            claim_id, {"status": next_status, "updated_at": now}
+        current_status = claim.get("status", "")
+        if next_status not in _ALLOWED_CLAIM_TRANSITIONS.get(current_status, set()):
+            raise ConflictError(
+                f"Cannot transition claim from '{current_status}' to '{next_status}'."
+            )
+
+        return self.claim_tx.transition_claim_lifecycle(
+            claim=claim,
+            next_status=next_status,
+            now=utc_now_iso(),
         )
-
-        # Keep asset and beneficiary lifecycle synchronized with claim status
-        asset_status_map = {
-            "approved": "claimed",
-            "in_transit": "claimed",
-            "delivered": "deployed",
-            "rejected": "available",
-        }
-        if next_status in asset_status_map:
-            self.repos["assets"].update_fields(
-                claim["asset_id"],
-                {"status": asset_status_map[next_status], "updated_at": now},
-            )
-        if next_status == "approved":
-            self.repos["beneficiaries"].update_fields(
-                claim["beneficiary_id"], {"readiness_status": "matched", "updated_at": now}
-            )
-        elif next_status == "delivered":
-            self.repos["beneficiaries"].update_fields(
-                claim["beneficiary_id"], {"readiness_status": "active", "updated_at": now}
-            )
-
-        return updated_claim
 
     # ------------------------------------------------------------------
     # Impact Records

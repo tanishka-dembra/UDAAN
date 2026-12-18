@@ -111,6 +111,7 @@ export default function BeneficiariesPage() {
                 }
                 className="mt-1 w-full rounded-lg border border-[#D8D5CC] bg-white px-3 py-2 text-sm focus:border-[#0F4C45] focus:outline-none"
               >
+                <option value="winter_shelter">Winter Shelter</option>
                 <option value="woman_entrepreneur">Woman Entrepreneur</option>
                 <option value="youth">Youth</option>
                 <option value="skilled_artisan">Skilled Artisan</option>

@@ -51,11 +51,26 @@ class StorageService:
         return self.settings.data_source == "dynamodb" and bool(self.settings.s3_bucket_name)
 
     def _s3_client(self):
-        return boto3.client(
-            "s3",
-            region_name=self.settings.aws_region,
-            config=BotoConfig(signature_version="s3v4", retries={"max_attempts": 3}),
-        )
+        cfg_kwargs: dict = {
+            "signature_version": "s3v4",
+            "retries": {"max_attempts": 3},
+        }
+        if self.settings.s3_endpoint_url:
+            cfg_kwargs["s3"] = {"addressing_style": "path"}
+
+        client_kwargs: dict = {
+            "region_name": self.settings.aws_region,
+            "config": BotoConfig(**cfg_kwargs),
+        }
+        if self.settings.s3_endpoint_url:
+            client_kwargs["endpoint_url"] = self.settings.s3_endpoint_url
+            client_kwargs["aws_access_key_id"] = (
+                self.settings.aws_access_key_id or "test"
+            )
+            client_kwargs["aws_secret_access_key"] = (
+                self.settings.aws_secret_access_key or "test"
+            )
+        return boto3.client("s3", **client_kwargs)
 
     def validate_upload_metadata(
         self, filename: str, content_type: str, file_size_bytes: int

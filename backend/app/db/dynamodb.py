@@ -29,6 +29,8 @@ def get_dynamodb_resource(settings: Settings):
     }
     if settings.dynamodb_endpoint_url:
         kwargs["endpoint_url"] = settings.dynamodb_endpoint_url
+        kwargs["aws_access_key_id"] = settings.aws_access_key_id or "test"
+        kwargs["aws_secret_access_key"] = settings.aws_secret_access_key or "test"
     return boto3.resource("dynamodb", **kwargs)
 
 

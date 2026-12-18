@@ -6,6 +6,7 @@ login/RBAC workflows run identically to DynamoDB mode without AWS credentials.
 """
 
 from copy import deepcopy
+import threading
 from typing import Any
 
 from app.core.security import hash_password
@@ -63,6 +64,18 @@ _INITIAL_MOCK_TABLES: dict[str, dict[str, dict[str, Any]]] = {
             "created_at": "2026-11-04T14:20:00Z",
             "updated_at": "2026-11-04T14:20:00Z",
         },
+        "usr-ngo-03": {
+            "user_id": "usr-ngo-03",
+            "full_name": "Rohan Thakur",
+            "email": "rohan@himachalwinter.org",
+            "password_hash": _DEMO_SEED_HASH,
+            "role": "ngo",
+            "organization_name": "Himachal Winter Relief Collective",
+            "location": "Shimla, Himachal Pradesh",
+            "status": "active",
+            "created_at": "2026-11-10T09:00:00Z",
+            "updated_at": "2026-11-10T09:00:00Z",
+        },
         "usr-admin-01": {
             "user_id": "usr-admin-01",
             "full_name": "Vikramaditya Rao",
@@ -86,11 +99,12 @@ _INITIAL_MOCK_TABLES: dict[str, dict[str, dict[str, Any]]] = {
             "quantity": 3,
             "estimated_value_inr": 66000,
             "location": "Pune, Maharashtra",
-            "status": "available",
+            "status": "reserved",
+            "active_claim_id": "clm-003",
             "description": "Serviced high-speed lockstitch machines with clutch motors, ready for women's tailoring micro-enterprises.",
             "image_s3_key": None,
             "created_at": "2026-11-12T10:00:00Z",
-            "updated_at": "2026-11-12T10:00:00Z",
+            "updated_at": "2026-12-08T15:30:00Z",
         },
         "ast-002": {
             "asset_id": "ast-002",
@@ -102,6 +116,7 @@ _INITIAL_MOCK_TABLES: dict[str, dict[str, dict[str, Any]]] = {
             "estimated_value_inr": 95000,
             "location": "Anand, Gujarat",
             "status": "claimed",
+            "active_claim_id": "clm-001",
             "description": "Food-grade stainless steel expeller suitable for rural SHG sesame and groundnut oil production.",
             "image_s3_key": None,
             "created_at": "2026-11-14T09:30:00Z",
@@ -117,6 +132,7 @@ _INITIAL_MOCK_TABLES: dict[str, dict[str, dict[str, Any]]] = {
             "estimated_value_inr": 88000,
             "location": "Pune, Maharashtra",
             "status": "deployed",
+            "active_claim_id": None,
             "description": "16GB RAM laptops prepped for freelance graphic design, bookkeeping, and e-commerce cataloging.",
             "image_s3_key": None,
             "created_at": "2026-10-18T11:45:00Z",
@@ -132,10 +148,43 @@ _INITIAL_MOCK_TABLES: dict[str, dict[str, dict[str, Any]]] = {
             "estimated_value_inr": 110000,
             "location": "Anand, Gujarat",
             "status": "available",
+            "active_claim_id": None,
             "description": "Portable solar-assisted chiller and fat-testing unit for village dairy cooperatives.",
             "image_s3_key": None,
             "created_at": "2026-12-01T08:10:00Z",
             "updated_at": "2026-12-01T08:10:00Z",
+        },
+        "ast-005": {
+            "asset_id": "ast-005",
+            "donor_id": "usr-donor-01",
+            "title": "Heavy-Duty Woollen Blankets & Thermal Quilts Bundle (50 Units)",
+            "category": "winter_blankets",
+            "condition": "new",
+            "quantity": 50,
+            "estimated_value_inr": 45000,
+            "location": "New Delhi, Delhi",
+            "status": "available",
+            "active_claim_id": None,
+            "description": "Sub-zero thermal fleece blankets and stitched quilts ready for immediate night-shelter dispatch during cold waves.",
+            "image_s3_key": None,
+            "created_at": "2026-12-17T09:00:00Z",
+            "updated_at": "2026-12-17T09:00:00Z",
+        },
+        "ast-006": {
+            "asset_id": "ast-006",
+            "donor_id": "usr-donor-02",
+            "title": "Insulated Winter Jackets & Solar Shelter Heaters Pack",
+            "category": "warm_clothing",
+            "condition": "good",
+            "quantity": 35,
+            "estimated_value_inr": 72000,
+            "location": "Chandigarh, Punjab",
+            "status": "available",
+            "active_claim_id": None,
+            "description": "Windproof winter parkas paired with rechargeable solar-assisted space heaters for mountain and highway shelters.",
+            "image_s3_key": None,
+            "created_at": "2026-12-18T08:30:00Z",
+            "updated_at": "2026-12-18T08:30:00Z",
         },
     },
     "udaan_beneficiaries": {
@@ -174,6 +223,30 @@ _INITIAL_MOCK_TABLES: dict[str, dict[str, dict[str, Any]]] = {
             "monthly_income_baseline_inr": 5500,
             "created_at": "2026-10-05T13:20:00Z",
             "updated_at": "2026-11-20T16:00:00Z",
+        },
+        "ben-004": {
+            "beneficiary_id": "ben-004",
+            "ngo_id": "usr-ngo-01",
+            "full_name": "Kashmiri Gate Rain Basera Shelter (120 Beds)",
+            "demographic_group": "winter_shelter",
+            "skill_focus": "Winter night shelter blanket & thermal kit distribution",
+            "location": "New Delhi, Delhi",
+            "readiness_status": "verified",
+            "monthly_income_baseline_inr": 0,
+            "created_at": "2026-12-16T10:00:00Z",
+            "updated_at": "2026-12-16T10:00:00Z",
+        },
+        "ben-005": {
+            "beneficiary_id": "ben-005",
+            "ngo_id": "usr-ngo-03",
+            "full_name": "Shimla Ridge Winter Care Shelter",
+            "demographic_group": "winter_shelter",
+            "skill_focus": "Cold-wave woollen blankets & insulated jackets outreach",
+            "location": "Shimla, Himachal Pradesh",
+            "readiness_status": "verified",
+            "monthly_income_baseline_inr": 0,
+            "created_at": "2026-12-16T11:30:00Z",
+            "updated_at": "2026-12-16T11:30:00Z",
         },
     },
     "udaan_claims": {
@@ -242,27 +315,43 @@ _INITIAL_MOCK_TABLES: dict[str, dict[str, dict[str, Any]]] = {
 
 
 class MockDataStore:
-    """In-memory Stage 2 table & media store mimicking DynamoDB and S3."""
+    """In-memory Stage 2/3 table & media store mimicking DynamoDB and S3.
+
+    Concurrency note:
+    `self._lock` provides an in-process threading.RLock for local `DATA_SOURCE="mock"`
+    simulation so concurrent threads in a single backend process cannot reserve the
+    same asset. Production concurrency guarantees are enforced atomically across
+    processes and containers by Amazon DynamoDB `TransactWriteItems`.
+    """
 
     def __init__(self) -> None:
+        self._lock = threading.RLock()
         self._tables = deepcopy(_INITIAL_MOCK_TABLES)
         self._media: dict[str, dict[str, Any]] = {}
 
+    @property
+    def lock(self) -> threading.RLock:
+        return self._lock
+
     def get_table(self, table_name: str) -> dict[str, dict[str, Any]]:
-        if table_name not in self._tables:
-            self._tables[table_name] = {}
-        return self._tables[table_name]
+        with self._lock:
+            if table_name not in self._tables:
+                self._tables[table_name] = {}
+            return self._tables[table_name]
 
     def put_media(self, object_key: str, content: bytes, content_type: str) -> None:
-        self._media[object_key] = {"content": content, "content_type": content_type}
+        with self._lock:
+            self._media[object_key] = {"content": content, "content_type": content_type}
 
     def get_media(self, object_key: str) -> dict[str, Any] | None:
-        return self._media.get(object_key)
+        with self._lock:
+            return self._media.get(object_key)
 
     def reset(self) -> None:
         """Reset tables and mock media objects back to clean seed state."""
-        self._tables = deepcopy(_INITIAL_MOCK_TABLES)
-        self._media = {}
+        with self._lock:
+            self._tables = deepcopy(_INITIAL_MOCK_TABLES)
+            self._media = {}
 
 
 mock_store = MockDataStore()

@@ -56,8 +56,12 @@ export default function ClaimsPage() {
       });
       setForm((prev) => ({
         ...prev,
-        asset_id: prev.asset_id || avail[0]?.asset_id || '',
-        beneficiary_id: prev.beneficiary_id || bens[0]?.beneficiary_id || '',
+        asset_id: avail.some((a) => a.asset_id === prev.asset_id)
+          ? prev.asset_id
+          : avail[0]?.asset_id || '',
+        beneficiary_id: bens.some((b) => b.beneficiary_id === prev.beneficiary_id)
+          ? prev.beneficiary_id
+          : bens[0]?.beneficiary_id || '',
       }));
     } catch (err) {
       setState((prev) => ({ ...prev, loading: false, error: err.message }));
@@ -70,22 +74,26 @@ export default function ClaimsPage() {
 
   const handleSubmitClaim = async (e) => {
     e.preventDefault();
+    if (submitting || !form.asset_id || !form.beneficiary_id) return;
     setActionError(null);
     setSubmitting(true);
     try {
       await udaanApi.createClaim(form);
-      setForm((prev) => ({ ...prev, purpose_summary: '' }));
+      setForm((prev) => ({ ...prev, asset_id: '', purpose_summary: '' }));
       setShowClaimForm(false);
       await loadClaimsData();
     } catch (err) {
       setActionError(err.message);
+      if (err.status === 409) {
+        await loadClaimsData();
+      }
     } finally {
       setSubmitting(false);
     }
   };
 
   const executeStatusDecision = async () => {
-    if (!pendingDecision) return;
+    if (!pendingDecision || decisionBusy) return;
     setDecisionBusy(true);
     setActionError(null);
     try {
@@ -98,6 +106,9 @@ export default function ClaimsPage() {
     } catch (err) {
       setPendingDecision(null);
       setActionError(err.message);
+      if (err.status === 409) {
+        await loadClaimsData();
+      }
     } finally {
       setDecisionBusy(false);
     }
@@ -139,6 +150,26 @@ export default function ClaimsPage() {
         </div>
       )}
 
+      {actionError && (
+        <div
+          role="alert"
+          className="mb-4 flex items-start justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800"
+        >
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-700" />
+            <span>{actionError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            className="rounded p-0.5 text-rose-700 hover:bg-rose-100"
+            aria-label="Dismiss error"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
       {showClaimForm && role === 'ngo' && !isNgoPending && (
         <Panel
           title="Submit NGO Asset Claim"
@@ -158,9 +189,10 @@ export default function ClaimsPage() {
                 </label>
                 <select
                   required
+                  disabled={submitting}
                   value={form.asset_id}
                   onChange={(e) => setForm({ ...form, asset_id: e.target.value })}
-                  className="mt-1 w-full rounded-lg border border-[#D8D5CC] bg-white px-3 py-2 text-sm focus:border-[#0F4C45] focus:outline-none"
+                  className="mt-1 w-full rounded-lg border border-[#D8D5CC] bg-white px-3 py-2 text-sm focus:border-[#0F4C45] focus:outline-none disabled:opacity-60"
                 >
                   {state.availableAssets.map((a) => (
                     <option key={a.asset_id} value={a.asset_id}>
@@ -176,11 +208,12 @@ export default function ClaimsPage() {
                 </label>
                 <select
                   required
+                  disabled={submitting}
                   value={form.beneficiary_id}
                   onChange={(e) =>
                     setForm({ ...form, beneficiary_id: e.target.value })
                   }
-                  className="mt-1 w-full rounded-lg border border-[#D8D5CC] bg-white px-3 py-2 text-sm focus:border-[#0F4C45] focus:outline-none"
+                  className="mt-1 w-full rounded-lg border border-[#D8D5CC] bg-white px-3 py-2 text-sm focus:border-[#0F4C45] focus:outline-none disabled:opacity-60"
                 >
                   {state.beneficiaries.map((b) => (
                     <option key={b.beneficiary_id} value={b.beneficiary_id}>
@@ -198,19 +231,20 @@ export default function ClaimsPage() {
                   rows={2}
                   required
                   minLength={5}
+                  disabled={submitting}
                   value={form.purpose_summary}
                   onChange={(e) =>
                     setForm({ ...form, purpose_summary: e.target.value })
                   }
                   placeholder="Explain how the beneficiary will generate sustainable income with this asset."
-                  className="mt-1 w-full rounded-lg border border-[#D8D5CC] px-3 py-2 text-sm focus:border-[#0F4C45] focus:outline-none"
+                  className="mt-1 w-full rounded-lg border border-[#D8D5CC] px-3 py-2 text-sm focus:border-[#0F4C45] focus:outline-none disabled:opacity-60"
                 />
               </div>
 
               <div className="flex justify-end gap-2 sm:col-span-2">
                 <button
                   type="submit"
-                  disabled={submitting}
+                  disabled={submitting || !form.asset_id || !form.beneficiary_id}
                   className="rounded-lg bg-[#0F4C45] px-4 py-2 text-sm font-medium text-white hover:bg-[#0B3A35] disabled:opacity-60"
                 >
                   {submitting ? 'Submitting...' : 'Submit Claim'}
@@ -219,12 +253,6 @@ export default function ClaimsPage() {
             </form>
           )}
         </Panel>
-      )}
-
-      {actionError && (
-        <div className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800">
-          {actionError}
-        </div>
       )}
 
       <Panel

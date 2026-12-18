@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     # AWS / DynamoDB settings (credentials are resolved by boto3's standard chain)
     aws_region: str = "ap-south-1"
     dynamodb_endpoint_url: str = ""
+    s3_endpoint_url: str = ""
+    aws_access_key_id: str = ""
+    aws_secret_access_key: str = ""
 
     # DynamoDB table names for the 5 core entities
     dynamodb_users_table: str = "udaan_users"
@@ -66,6 +69,13 @@ class Settings(BaseSettings):
                 "JWT_SECRET_KEY must be a strong secret (>=32 chars) in production."
             )
         return self
+
+    @property
+    def is_localstack(self) -> bool:
+        """True when targeting a local AWS emulator such as LocalStack."""
+        return self.data_source == "dynamodb" and bool(
+            self.dynamodb_endpoint_url or self.s3_endpoint_url
+        )
 
     @property
     def cors_origin_list(self) -> list[str]:

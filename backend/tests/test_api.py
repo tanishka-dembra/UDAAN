@@ -314,9 +314,9 @@ def test_end_to_end_ngo_verification_claim_approval_and_impact() -> None:
     blocked_claim = client.post(
         "/api/v1/claims",
         json={
-            "asset_id": "ast-001",
+            "asset_id": "ast-004",
             "beneficiary_id": ben_id,
-            "purpose_summary": "Launching rural school uniform workshop.",
+            "purpose_summary": "Launching rural dairy cooperative chillers.",
         },
         headers=ngo_headers,
     )
@@ -334,16 +334,19 @@ def test_end_to_end_ngo_verification_claim_approval_and_impact() -> None:
     claim_resp = client.post(
         "/api/v1/claims",
         json={
-            "asset_id": "ast-001",
+            "asset_id": "ast-004",
             "beneficiary_id": ben_id,
-            "purpose_summary": "Launching rural school uniform workshop.",
+            "purpose_summary": "Launching rural dairy cooperative chillers.",
         },
         headers=ngo_headers,
     )
     assert claim_resp.status_code == 201
     claim_id = claim_resp.json()["claim_id"]
+    reserved_asset = client.get("/api/v1/assets/ast-004", headers=ngo_headers).json()
+    assert reserved_asset["status"] == "reserved"
+    assert reserved_asset["active_claim_id"] == claim_id
 
-    # Duplicate claim against already claimed asset should conflict once approved
+    # Duplicate claim against already reserved/claimed asset should conflict
     approve_resp = client.patch(
         f"/api/v1/claims/{claim_id}/status",
         json={"status": "approved"},
@@ -352,7 +355,7 @@ def test_end_to_end_ngo_verification_claim_approval_and_impact() -> None:
     assert approve_resp.status_code == 200
     assert approve_resp.json()["status"] == "approved"
     assert (
-        client.get("/api/v1/assets/ast-001", headers=ngo_headers).json()["status"]
+        client.get("/api/v1/assets/ast-004", headers=ngo_headers).json()["status"]
         == "claimed"
     )
 
@@ -362,10 +365,9 @@ def test_end_to_end_ngo_verification_claim_approval_and_impact() -> None:
         headers=ngo_headers,
     )
     assert deliver_resp.status_code == 200
-    assert (
-        client.get("/api/v1/assets/ast-001", headers=ngo_headers).json()["status"]
-        == "deployed"
-    )
+    deployed_asset = client.get("/api/v1/assets/ast-004", headers=ngo_headers).json()
+    assert deployed_asset["status"] == "deployed"
+    assert deployed_asset["active_claim_id"] is None
 
     # 5. NGO records monthly income impact (baseline auto-derived from beneficiary)
     impact_resp = client.post(

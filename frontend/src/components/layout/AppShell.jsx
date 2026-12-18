@@ -35,10 +35,19 @@ export default function AppShell({ children }) {
   const navItems = ROLE_NAV_ITEMS[roleKey] || ROLE_NAV_ITEMS.donor;
 
   const isHealthy = health?.status === 'healthy';
+  const isLocalStack = Boolean(health?.localstack);
   const dbLabel =
-    health?.integrations?.dynamodb === 'active' ? 'DynamoDB' : 'Mock DB';
+    health?.integrations?.dynamodb === 'active'
+      ? isLocalStack
+        ? 'LocalStack DynamoDB'
+        : 'DynamoDB'
+      : 'Mock DB';
   const s3Label =
-    health?.integrations?.s3_media_storage === 'active' ? 'S3 Active' : 'Mock S3';
+    health?.integrations?.s3_media_storage === 'active'
+      ? isLocalStack
+        ? 'LocalStack S3'
+        : 'S3 Active'
+      : 'Mock S3';
 
   const SidebarContent = () => (
     <div className="flex h-full flex-col justify-between bg-[#16221F] text-[#E7ECE9]">
@@ -54,7 +63,7 @@ export default function AppShell({ children }) {
                 UDAAN
               </p>
               <p className="text-[11px] tracking-wide text-[#9EB0AA]">
-                Asset-to-Income Bank
+                Winter Relief &amp; Asset Bank
               </p>
             </div>
           </div>
@@ -119,15 +128,17 @@ export default function AppShell({ children }) {
         </nav>
       </div>
 
-      {/* Logout & Stage 2 Status */}
+      {/* Logout & Stage 3 Status */}
       <div className="space-y-3 border-t border-white/10 px-4 py-4">
         <div className="rounded-lg border border-white/10 bg-white/5 p-3">
           <div className="flex items-center gap-2 text-xs font-medium text-white">
             <ShieldCheck className="h-4 w-4 text-[#E09B6B]" />
-            <span>Stage 2 Cloud &amp; Auth</span>
+            <span>Stage 3 · Atomic Claims</span>
           </div>
           <p className="mt-1 text-[11px] leading-relaxed text-[#9EB0AA]">
-            JWT RBAC enforced. Bedrock AI matching joins in Stage 3.
+            {isLocalStack
+              ? 'LocalStack DynamoDB TransactWriteItems & S3 active.'
+              : 'JWT RBAC & atomic asset reservations enforced.'}
           </p>
         </div>
 
