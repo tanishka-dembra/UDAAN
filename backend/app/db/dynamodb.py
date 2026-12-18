@@ -1,33 +1,55 @@
-"""Amazon DynamoDB client helpers and table schema definitions.
+"""Amazon DynamoDB client helpers, connectivity checks, and table definitions.
 
-Beginner note:
-Amazon DynamoDB is a serverless NoSQL key-value and document database.
-Unlike SQL databases, you define only:
-  1. Primary Key (Partition Key, plus optional Sort Key)
-  2. Global Secondary Indexes (GSIs) for alternate query patterns
-
-Boto3 automatically looks for credentials from:
+Boto3 resolves AWS credentials automatically from:
   - Environment variables (AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY)
   - AWS CLI profile (~/.aws/credentials)
-  - IAM Role (when deployed on AWS Lambda / ECS / EC2)
-We NEVER hardcode credentials in Python files.
+  - IAM Role (AWS Lambda / ECS / EC2)
+We NEVER hardcode AWS credentials in source code.
 """
 
 from decimal import Decimal
 from typing import Any
 
 import boto3
+from botocore.config import Config as BotoConfig
+from botocore.exceptions import BotoCoreError, ClientError
 
 from app.core.config import Settings
 
 
 def get_dynamodb_resource(settings: Settings):
     """Create a boto3 DynamoDB resource configured for AWS or DynamoDB Local."""
-    kwargs: dict[str, Any] = {"region_name": settings.aws_region}
+    kwargs: dict[str, Any] = {
+        "region_name": settings.aws_region,
+        "config": BotoConfig(
+            connect_timeout=5,
+            read_timeout=10,
+            retries={"max_attempts": 3, "mode": "standard"},
+        ),
+    }
     if settings.dynamodb_endpoint_url:
-        # Used for local DynamoDB Docker testing without touching AWS
         kwargs["endpoint_url"] = settings.dynamodb_endpoint_url
     return boto3.resource("dynamodb", **kwargs)
+
+
+def check_dynamodb_connection(settings: Settings) -> tuple[bool, str]:
+    """Verify DynamoDB connectivity and presence of core tables."""
+    try:
+        resource = get_dynamodb_resource(settings)
+        existing = set(resource.meta.client.list_tables().get("TableNames", []))
+        expected = {
+            settings.dynamodb_users_table,
+            settings.dynamodb_assets_table,
+            settings.dynamodb_beneficiaries_table,
+            settings.dynamodb_claims_table,
+            settings.dynamodb_impact_table,
+        }
+        missing = sorted(expected - existing)
+        if missing:
+            return False, f"Connected, missing tables: {', '.join(missing)}"
+        return True, "connected"
+    except (ClientError, BotoCoreError):
+        return False, "unreachable"
 
 
 def to_dynamodb_item(data: dict[str, Any]) -> dict[str, Any]:
@@ -66,11 +88,7 @@ def from_dynamodb_item(item: dict[str, Any]) -> dict[str, Any]:
 
 
 def get_table_definitions(settings: Settings) -> list[dict[str, Any]]:
-    """Return boto3 create_table definitions for all 5 UDAAN DynamoDB tables.
-
-    All tables use PAY_PER_REQUEST (on-demand billing), ideal for serverless
-    AWS Lambda backends and early-stage social-impact workloads.
-    """
+    """Return boto3 create_table definitions for all 5 UDAAN DynamoDB tables."""
     return [
         {
             "TableName": settings.dynamodb_users_table,
@@ -152,7 +170,7 @@ def get_table_definitions(settings: Settings) -> list[dict[str, Any]]:
             "TableName": settings.dynamodb_claims_table,
             "KeySchema": [{"AttributeName": "claim_id", "KeyType": "HASH"}],
             "AttributeDefinitions": [
-                {"AttributeName": "claim_id", "KeyType": "S"},
+                {"AttributeName": "claim_id", "AttributeType": "S"},
                 {"AttributeName": "asset_id", "AttributeType": "S"},
                 {"AttributeName": "ngo_id", "AttributeType": "S"},
                 {"AttributeName": "status", "AttributeType": "S"},
@@ -182,7 +200,7 @@ def get_table_definitions(settings: Settings) -> list[dict[str, Any]]:
             "TableName": settings.dynamodb_impact_table,
             "KeySchema": [{"AttributeName": "impact_id", "KeyType": "HASH"}],
             "AttributeDefinitions": [
-                {"AttributeName": "impact_id", "KeyType": "S"},
+                {"AttributeName": "impact_id", "AttributeType": "S"},
                 {"AttributeName": "beneficiary_id", "AttributeType": "S"},
                 {"AttributeName": "asset_id", "AttributeType": "S"},
                 {"AttributeName": "reporting_month", "AttributeType": "S"},
@@ -208,4 +226,3 @@ def get_table_definitions(settings: Settings) -> list[dict[str, Any]]:
             "BillingMode": "PAY_PER_REQUEST",
         },
     ]
-

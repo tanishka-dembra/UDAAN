@@ -5,7 +5,7 @@ import DataTable from '../components/ui/DataTable';
 import { ErrorState, LoadingState } from '../components/ui/EmptyState';
 import Panel from '../components/ui/Panel';
 import StatusBadge from '../components/ui/StatusBadge';
-import { ROLES } from '../config/navigation';
+import { useAuth } from '../context/AuthContext';
 import { formatInr, formatLabel, udaanApi } from '../services/api';
 
 const INITIAL_FORM = {
@@ -16,7 +16,10 @@ const INITIAL_FORM = {
   monthly_income_baseline_inr: 4000,
 };
 
-export default function BeneficiariesPage({ activeRole }) {
+export default function BeneficiariesPage() {
+  const { user } = useAuth();
+  const role = user?.role;
+
   const [state, setState] = useState({ loading: true, error: null, items: [] });
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(INITIAL_FORM);
@@ -44,7 +47,6 @@ export default function BeneficiariesPage({ activeRole }) {
     try {
       await udaanApi.createBeneficiary({
         ...form,
-        ngo_id: ROLES.ngo.activePersonaId,
         monthly_income_baseline_inr: Number(form.monthly_income_baseline_inr),
       });
       setForm(INITIAL_FORM);
@@ -64,7 +66,7 @@ export default function BeneficiariesPage({ activeRole }) {
         title="Verified Beneficiaries & Self-Help Groups"
         description="Skilled women, youth, and artisan collectives onboarded by partner NGOs to receive productive livelihood assets."
         actions={
-          (activeRole === 'ngo' || activeRole === 'admin') && (
+          (role === 'ngo' || role === 'admin') && (
             <button
               type="button"
               onClick={() => setShowForm((v) => !v)}
@@ -80,7 +82,7 @@ export default function BeneficiariesPage({ activeRole }) {
       {showForm && (
         <Panel
           title="Register Beneficiary Profile"
-          subtitle="Persists into `udaan_beneficiaries` via POST /api/v1/beneficiaries"
+          subtitle="Binds automatically to your authenticated NGO account"
           className="mb-6"
         >
           <form onSubmit={handleSubmit} className="grid gap-4 sm:grid-cols-2">
@@ -191,6 +193,8 @@ export default function BeneficiariesPage({ activeRole }) {
           <DataTable
             rows={state.items}
             rowKey="beneficiary_id"
+            emptyTitle="No beneficiaries registered yet"
+            emptyDescription="Register women, youth, or SHG entrepreneurs to prepare them for asset claims."
             columns={[
               {
                 key: 'full_name',
@@ -237,4 +241,3 @@ export default function BeneficiariesPage({ activeRole }) {
     </div>
   );
 }
-

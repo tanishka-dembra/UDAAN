@@ -1,20 +1,25 @@
-"""MOCK DATA STORE FOR STAGE 1 LOCAL DEVELOPMENT.
+"""MOCK DATA & MEDIA STORE FOR STAGE 2 LOCAL DEVELOPMENT.
 
 Clearly identified mock/seed data used ONLY when DATA_SOURCE="mock" in .env.
-This lets developers run and test the entire React + FastAPI flow locally
-without provisioning AWS DynamoDB tables or storing AWS credentials.
+Includes hashed passwords for seeded Donor, NGO, and Admin accounts so local
+login/RBAC workflows run identically to DynamoDB mode without AWS credentials.
 """
 
 from copy import deepcopy
 from typing import Any
 
-# NOTE: Every record mirrors the exact attribute structure of our DynamoDB tables.
+from app.core.security import hash_password
+
+# Demo password used ONLY for local Stage 2 seeded mock accounts
+_DEMO_SEED_HASH = hash_password("Udaan@123")
+
 _INITIAL_MOCK_TABLES: dict[str, dict[str, dict[str, Any]]] = {
     "udaan_users": {
         "usr-donor-01": {
             "user_id": "usr-donor-01",
             "full_name": "Meera Kulkarni",
             "email": "meera@kulkarnitextiles.org",
+            "password_hash": _DEMO_SEED_HASH,
             "role": "donor",
             "organization_name": "Kulkarni Apparel Studio",
             "location": "Pune, Maharashtra",
@@ -26,6 +31,7 @@ _INITIAL_MOCK_TABLES: dict[str, dict[str, dict[str, Any]]] = {
             "user_id": "usr-donor-02",
             "full_name": "Arvind Patel",
             "email": "arvind@greenharvestfoods.in",
+            "password_hash": _DEMO_SEED_HASH,
             "role": "donor",
             "organization_name": "GreenHarvest Agro Foods",
             "location": "Anand, Gujarat",
@@ -37,6 +43,7 @@ _INITIAL_MOCK_TABLES: dict[str, dict[str, dict[str, Any]]] = {
             "user_id": "usr-ngo-01",
             "full_name": "Ananya Sharma",
             "email": "ananya@sakshamlivelihoods.org",
+            "password_hash": _DEMO_SEED_HASH,
             "role": "ngo",
             "organization_name": "Saksham Women's Collective",
             "location": "Jaipur, Rajasthan",
@@ -48,6 +55,7 @@ _INITIAL_MOCK_TABLES: dict[str, dict[str, dict[str, Any]]] = {
             "user_id": "usr-ngo-02",
             "full_name": "Raghavendra Nair",
             "email": "raghav@graminudaan.org",
+            "password_hash": _DEMO_SEED_HASH,
             "role": "ngo",
             "organization_name": "Gramin Vikas Trust",
             "location": "Kochi, Kerala",
@@ -59,6 +67,7 @@ _INITIAL_MOCK_TABLES: dict[str, dict[str, dict[str, Any]]] = {
             "user_id": "usr-admin-01",
             "full_name": "Vikramaditya Rao",
             "email": "admin@udaanbank.org",
+            "password_hash": _DEMO_SEED_HASH,
             "role": "admin",
             "organization_name": "UDAAN Foundation",
             "location": "Bengaluru, Karnataka",
@@ -233,21 +242,27 @@ _INITIAL_MOCK_TABLES: dict[str, dict[str, dict[str, Any]]] = {
 
 
 class MockDataStore:
-    """In-memory Stage 1 table store mimicking DynamoDB primary-key operations."""
+    """In-memory Stage 2 table & media store mimicking DynamoDB and S3."""
 
     def __init__(self) -> None:
         self._tables = deepcopy(_INITIAL_MOCK_TABLES)
+        self._media: dict[str, dict[str, Any]] = {}
 
     def get_table(self, table_name: str) -> dict[str, dict[str, Any]]:
         if table_name not in self._tables:
             self._tables[table_name] = {}
         return self._tables[table_name]
 
+    def put_media(self, object_key: str, content: bytes, content_type: str) -> None:
+        self._media[object_key] = {"content": content, "content_type": content_type}
+
+    def get_media(self, object_key: str) -> dict[str, Any] | None:
+        return self._media.get(object_key)
+
     def reset(self) -> None:
-        """Reset in-memory tables back to seed data (handy for automated tests)."""
+        """Reset tables and mock media objects back to clean seed state."""
         self._tables = deepcopy(_INITIAL_MOCK_TABLES)
+        self._media = {}
 
 
-# Singleton instance shared across requests while running in DATA_SOURCE="mock" mode
 mock_store = MockDataStore()
-

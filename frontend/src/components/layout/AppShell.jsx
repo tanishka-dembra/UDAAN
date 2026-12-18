@@ -2,8 +2,10 @@ import { useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import {
   ClipboardCheck,
+  Cloud,
   Database,
   LayoutDashboard,
+  LogOut,
   Menu,
   Package,
   ShieldCheck,
@@ -13,6 +15,8 @@ import {
   X,
 } from 'lucide-react';
 import { ROLE_NAV_ITEMS, ROLES } from '../../config/navigation';
+import { useAuth } from '../../context/AuthContext';
+import StatusBadge from '../ui/StatusBadge';
 
 const ICONS = {
   LayoutDashboard,
@@ -22,19 +26,19 @@ const ICONS = {
   TrendingUp,
 };
 
-export default function AppShell({
-  activeRole,
-  onRoleChange,
-  health,
-  children,
-}) {
+export default function AppShell({ children }) {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const roleMeta = ROLES[activeRole] || ROLES.admin;
-  const navItems = ROLE_NAV_ITEMS[activeRole] || ROLE_NAV_ITEMS.admin;
+  const { user, health, logout } = useAuth();
+
+  const roleKey = user?.role || 'donor';
+  const roleMeta = ROLES[roleKey] || ROLES.donor;
+  const navItems = ROLE_NAV_ITEMS[roleKey] || ROLE_NAV_ITEMS.donor;
 
   const isHealthy = health?.status === 'healthy';
-  const dataSourceLabel =
-    health?.data_source === 'dynamodb' ? 'DynamoDB Connected' : 'Stage 1 Mock Store';
+  const dbLabel =
+    health?.integrations?.dynamodb === 'active' ? 'DynamoDB' : 'Mock DB';
+  const s3Label =
+    health?.integrations?.s3_media_storage === 'active' ? 'S3 Active' : 'Mock S3';
 
   const SidebarContent = () => (
     <div className="flex h-full flex-col justify-between bg-[#16221F] text-[#E7ECE9]">
@@ -64,45 +68,33 @@ export default function AppShell({
           </button>
         </div>
 
-        {/* Role Switcher (Stage 1 Demo Switcher) */}
+        {/* Authenticated Profile Card */}
         <div className="border-b border-white/10 px-4 py-4">
           <p className="px-1 text-[10px] font-semibold tracking-wider text-[#8DA099] uppercase">
-            Active Role View
+            Signed In Account
           </p>
-          <div className="mt-2 grid grid-cols-3 gap-1 rounded-lg bg-black/25 p-1">
-            {Object.values(ROLES).map((role) => {
-              const selected = role.id === activeRole;
-              return (
-                <button
-                  key={role.id}
-                  type="button"
-                  onClick={() => {
-                    onRoleChange(role.id);
-                    setMobileNavOpen(false);
-                  }}
-                  className={`rounded-md px-2 py-1.5 text-xs font-medium transition-colors ${
-                    selected
-                      ? 'bg-[#0F4C45] text-white shadow-sm'
-                      : 'text-[#B2C0BB] hover:text-white'
-                  }`}
-                >
-                  {role.id === 'ngo' ? 'NGO' : role.label.split(' ')[0]}
-                </button>
-              );
-            })}
-          </div>
-          <div className="mt-3 rounded-lg bg-white/5 px-3 py-2.5">
-            <p className="text-xs font-medium text-white">{roleMeta.label}</p>
-            <p className="mt-0.5 text-[11px] leading-snug text-[#9EB0AA]">
-              {roleMeta.activePersonaName}
+          <div className="mt-2 rounded-lg bg-white/6 px-3.5 py-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-white">
+                {user?.full_name}
+              </span>
+              <span className="rounded bg-[#0F4C45] px-1.5 py-0.5 text-[10px] font-semibold uppercase text-white">
+                {roleMeta.id}
+              </span>
+            </div>
+            <p className="mt-0.5 text-[11px] text-[#B2C0BB]">
+              {user?.organization_name}
             </p>
+            <div className="mt-2 flex items-center justify-between">
+              <StatusBadge status={user?.status || 'active'} />
+            </div>
           </div>
         </div>
 
         {/* Role-Based Navigation */}
-        <nav className="space-y-1 px-3 py-4" aria-label="Role navigation">
+        <nav className="space-y-1 px-3 py-4" aria-label="Workspace navigation">
           <p className="px-3 pb-1 text-[10px] font-semibold tracking-wider text-[#8DA099] uppercase">
-            Workspace
+            {roleMeta.label} Workspace
           </p>
           {navItems.map((item) => {
             const Icon = ICONS[item.icon] || LayoutDashboard;
@@ -127,32 +119,38 @@ export default function AppShell({
         </nav>
       </div>
 
-      {/* Stage 1 Architecture Footnote */}
-      <div className="border-t border-white/10 px-4 py-4">
+      {/* Logout & Stage 2 Status */}
+      <div className="space-y-3 border-t border-white/10 px-4 py-4">
         <div className="rounded-lg border border-white/10 bg-white/5 p-3">
           <div className="flex items-center gap-2 text-xs font-medium text-white">
             <ShieldCheck className="h-4 w-4 text-[#E09B6B]" />
-            <span>Stage 1 Foundation</span>
+            <span>Stage 2 Cloud &amp; Auth</span>
           </div>
-          <p className="mt-1.5 text-[11px] leading-relaxed text-[#9EB0AA]">
-            DynamoDB models active. S3 asset imagery &amp; Bedrock matching join in
-            Stages 2–3.
+          <p className="mt-1 text-[11px] leading-relaxed text-[#9EB0AA]">
+            JWT RBAC enforced. Bedrock AI matching joins in Stage 3.
           </p>
         </div>
+
+        <button
+          type="button"
+          onClick={logout}
+          className="flex w-full items-center justify-center gap-2 rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs font-medium text-[#E7ECE9] hover:bg-white/12"
+        >
+          <LogOut className="h-3.5 w-3.5" />
+          Sign Out
+        </button>
       </div>
     </div>
   );
 
   return (
     <div className="flex min-h-screen bg-[#F7F6F2] text-[#1C1E1B]">
-      {/* Desktop Sidebar */}
       <aside className="hidden w-68 shrink-0 lg:block">
         <div className="sticky top-0 h-screen">
           <SidebarContent />
         </div>
       </aside>
 
-      {/* Mobile Drawer */}
       {mobileNavOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
           <div
@@ -165,7 +163,6 @@ export default function AppShell({
         </div>
       )}
 
-      {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 flex items-center justify-between border-b border-[#E6E4DD] bg-[#F7F6F2]/90 px-4 py-3 backdrop-blur-md sm:px-8">
           <div className="flex items-center gap-3">
@@ -187,17 +184,24 @@ export default function AppShell({
             </div>
           </div>
 
-          {/* Live Backend Connection Indicator */}
-          <div className="flex items-center gap-2 rounded-full border border-[#E2DFD7] bg-white px-3 py-1.5 text-xs">
-            <Database className="h-3.5 w-3.5 text-[#0F4C45]" />
-            <span
-              className={`h-2 w-2 rounded-full ${
-                isHealthy ? 'bg-emerald-500' : 'bg-amber-500'
-              }`}
-            />
-            <span className="font-medium text-[#2A2D28]">
-              {isHealthy ? dataSourceLabel : 'API Connecting / Offline'}
-            </span>
+          <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 rounded-full border border-[#E2DFD7] bg-white px-3 py-1.5 text-xs">
+              <Database className="h-3.5 w-3.5 text-[#0F4C45]" />
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  isHealthy ? 'bg-emerald-500' : 'bg-amber-500'
+                }`}
+              />
+              <span className="font-medium text-[#2A2D28]">
+                {isHealthy ? dbLabel : 'API Offline'}
+              </span>
+            </div>
+            {isHealthy && (
+              <div className="hidden items-center gap-1.5 rounded-full border border-[#E2DFD7] bg-white px-3 py-1.5 text-xs sm:flex">
+                <Cloud className="h-3.5 w-3.5 text-[#C26D3A]" />
+                <span className="font-medium text-[#2A2D28]">{s3Label}</span>
+              </div>
+            )}
           </div>
         </header>
 
@@ -208,4 +212,3 @@ export default function AppShell({
     </div>
   );
 }
-

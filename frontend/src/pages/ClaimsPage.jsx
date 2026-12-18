@@ -1,14 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Check, Plus, X } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { AlertTriangle, Check, PackageCheck, Plus, Truck, X } from 'lucide-react';
 import PageHeader from '../components/layout/PageHeader';
+import ConfirmDialog from '../components/ui/ConfirmDialog';
 import DataTable from '../components/ui/DataTable';
 import { ErrorState, LoadingState } from '../components/ui/EmptyState';
 import Panel from '../components/ui/Panel';
 import StatusBadge from '../components/ui/StatusBadge';
-import { ROLES } from '../config/navigation';
-import { udaanApi } from '../services/api';
+import { useAuth } from '../context/AuthContext';
+import { formatLabel, udaanApi } from '../services/api';
 
-export default function ClaimsPage({ activeRole }) {
+export default function ClaimsPage() {
+  const { user } = useAuth();
+  const role = user?.role;
+  const [searchParams] = useSearchParams();
+  const preselectedAsset = searchParams.get('asset') || '';
+
   const [state, setState] = useState({
     loading: true,
     error: null,
@@ -16,39 +23,46 @@ export default function ClaimsPage({ activeRole }) {
     availableAssets: [],
     beneficiaries: [],
   });
-  const [showClaimForm, setShowClaimForm] = useState(false);
+  const [showClaimForm, setShowClaimForm] = useState(Boolean(preselectedAsset));
   const [form, setForm] = useState({
-    asset_id: '',
+    asset_id: preselectedAsset,
     beneficiary_id: '',
     purpose_summary: '',
   });
   const [actionError, setActionError] = useState(null);
-  const [busyId, setBusyId] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  const [pendingDecision, setPendingDecision] = useState(null);
+  const [decisionBusy, setDecisionBusy] = useState(false);
 
   const loadClaimsData = useCallback(async () => {
     setState((prev) => ({ ...prev, loading: true, error: null }));
     try {
-      const [claimsRes, assetsRes, benRes] = await Promise.all([
-        udaanApi.listClaims(),
-        udaanApi.listAssets({ status: 'available' }),
-        udaanApi.listBeneficiaries(),
-      ]);
+      const requests = [udaanApi.listClaims()];
+      if (role === 'ngo' || role === 'admin') {
+        requests.push(udaanApi.listAssets({ status: 'available' }));
+        requests.push(udaanApi.listBeneficiaries());
+      }
+      const [claimsRes, assetsRes, benRes] = await Promise.all(requests);
+      const avail = assetsRes?.items || [];
+      const bens = benRes?.items || [];
+
       setState({
         loading: false,
         error: null,
         claims: claimsRes.items,
-        availableAssets: assetsRes.items,
-        beneficiaries: benRes.items,
+        availableAssets: avail,
+        beneficiaries: bens,
       });
       setForm((prev) => ({
         ...prev,
-        asset_id: prev.asset_id || assetsRes.items[0]?.asset_id || '',
-        beneficiary_id: prev.beneficiary_id || benRes.items[0]?.beneficiary_id || '',
+        asset_id: prev.asset_id || avail[0]?.asset_id || '',
+        beneficiary_id: prev.beneficiary_id || bens[0]?.beneficiary_id || '',
       }));
     } catch (err) {
       setState((prev) => ({ ...prev, loading: false, error: err.message }));
     }
-  }, []);
+  }, [role]);
 
   useEffect(() => {
     loadClaimsData();
@@ -57,43 +71,52 @@ export default function ClaimsPage({ activeRole }) {
   const handleSubmitClaim = async (e) => {
     e.preventDefault();
     setActionError(null);
-    setBusyId('new-claim');
+    setSubmitting(true);
     try {
-      await udaanApi.createClaim({
-        ...form,
-        ngo_id: ROLES.ngo.activePersonaId,
-      });
+      await udaanApi.createClaim(form);
       setForm((prev) => ({ ...prev, purpose_summary: '' }));
       setShowClaimForm(false);
       await loadClaimsData();
     } catch (err) {
       setActionError(err.message);
     } finally {
-      setBusyId(null);
+      setSubmitting(false);
     }
   };
 
-  const handleUpdateClaimStatus = async (claimId, nextStatus) => {
+  const executeStatusDecision = async () => {
+    if (!pendingDecision) return;
+    setDecisionBusy(true);
     setActionError(null);
-    setBusyId(claimId);
     try {
-      await udaanApi.updateClaimStatus(claimId, nextStatus);
+      await udaanApi.updateClaimStatus(
+        pendingDecision.claim.claim_id,
+        pendingDecision.nextStatus
+      );
+      setPendingDecision(null);
       await loadClaimsData();
     } catch (err) {
+      setPendingDecision(null);
       setActionError(err.message);
     } finally {
-      setBusyId(null);
+      setDecisionBusy(false);
     }
   };
+
+  const isNgoPending = role === 'ngo' && user?.status !== 'active';
 
   return (
     <div>
       <PageHeader
         eyebrow="Asset Allocation Pipeline"
-        title="Asset Claims & Approvals"
-        description="Track NGO claims connecting available productive assets to verified beneficiaries."
+        title={role === 'donor' ? 'Claims On My Assets' : 'Asset Claims & Approvals'}
+        description={
+          role === 'donor'
+            ? 'Track NGO requests and field delivery milestones for equipment you contributed.'
+            : 'Submit, review, and track asset claims connecting productive equipment to verified beneficiaries.'
+        }
         actions={
-          activeRole === 'ngo' && (
+          role === 'ngo' && !isNgoPending && (
             <button
               type="button"
               onClick={() => setShowClaimForm((v) => !v)}
@@ -106,76 +129,95 @@ export default function ClaimsPage({ activeRole }) {
         }
       />
 
-      {showClaimForm && (
+      {isNgoPending && (
+        <div className="mb-6 flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3.5 text-xs text-amber-900">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+          <span>
+            Your NGO account is currently <strong>Pending Verification</strong>. Once an
+            Admin approves your organization, you can submit claims for available assets.
+          </span>
+        </div>
+      )}
+
+      {showClaimForm && role === 'ngo' && !isNgoPending && (
         <Panel
           title="Submit NGO Asset Claim"
-          subtitle="Links an available asset and beneficiary in `udaan_claims`"
+          subtitle="Links an available asset and one of your registered beneficiaries"
           className="mb-6"
         >
-          <form onSubmit={handleSubmitClaim} className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label className="block text-xs font-medium text-[#383C36]">
-                Available Asset
-              </label>
-              <select
-                required
-                value={form.asset_id}
-                onChange={(e) => setForm({ ...form, asset_id: e.target.value })}
-                className="mt-1 w-full rounded-lg border border-[#D8D5CC] bg-white px-3 py-2 text-sm focus:border-[#0F4C45] focus:outline-none"
-              >
-                {state.availableAssets.map((a) => (
-                  <option key={a.asset_id} value={a.asset_id}>
-                    {a.title} ({a.asset_id})
-                  </option>
-                ))}
-              </select>
-            </div>
+          {state.availableAssets.length === 0 || state.beneficiaries.length === 0 ? (
+            <p className="text-xs text-[#6B7069]">
+              You need at least one available asset and one registered beneficiary under
+              your NGO to submit a claim.
+            </p>
+          ) : (
+            <form onSubmit={handleSubmitClaim} className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className="block text-xs font-medium text-[#383C36]">
+                  Available Asset
+                </label>
+                <select
+                  required
+                  value={form.asset_id}
+                  onChange={(e) => setForm({ ...form, asset_id: e.target.value })}
+                  className="mt-1 w-full rounded-lg border border-[#D8D5CC] bg-white px-3 py-2 text-sm focus:border-[#0F4C45] focus:outline-none"
+                >
+                  {state.availableAssets.map((a) => (
+                    <option key={a.asset_id} value={a.asset_id}>
+                      {a.title} ({a.asset_id})
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-            <div>
-              <label className="block text-xs font-medium text-[#383C36]">
-                Beneficiary
-              </label>
-              <select
-                required
-                value={form.beneficiary_id}
-                onChange={(e) => setForm({ ...form, beneficiary_id: e.target.value })}
-                className="mt-1 w-full rounded-lg border border-[#D8D5CC] bg-white px-3 py-2 text-sm focus:border-[#0F4C45] focus:outline-none"
-              >
-                {state.beneficiaries.map((b) => (
-                  <option key={b.beneficiary_id} value={b.beneficiary_id}>
-                    {b.full_name} ({b.beneficiary_id})
-                  </option>
-                ))}
-              </select>
-            </div>
+              <div>
+                <label className="block text-xs font-medium text-[#383C36]">
+                  Beneficiary
+                </label>
+                <select
+                  required
+                  value={form.beneficiary_id}
+                  onChange={(e) =>
+                    setForm({ ...form, beneficiary_id: e.target.value })
+                  }
+                  className="mt-1 w-full rounded-lg border border-[#D8D5CC] bg-white px-3 py-2 text-sm focus:border-[#0F4C45] focus:outline-none"
+                >
+                  {state.beneficiaries.map((b) => (
+                    <option key={b.beneficiary_id} value={b.beneficiary_id}>
+                      {b.full_name} ({b.beneficiary_id})
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-[#383C36]">
-                Livelihood Deployment Plan
-              </label>
-              <textarea
-                rows={2}
-                required
-                minLength={5}
-                value={form.purpose_summary}
-                onChange={(e) =>
-                  setForm({ ...form, purpose_summary: e.target.value })
-                }
-                placeholder="Explain how the beneficiary will generate sustainable income with this asset."
-                className="mt-1 w-full rounded-lg border border-[#D8D5CC] px-3 py-2 text-sm focus:border-[#0F4C45] focus:outline-none"
-              />
-            </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-[#383C36]">
+                  Livelihood Deployment Plan
+                </label>
+                <textarea
+                  rows={2}
+                  required
+                  minLength={5}
+                  value={form.purpose_summary}
+                  onChange={(e) =>
+                    setForm({ ...form, purpose_summary: e.target.value })
+                  }
+                  placeholder="Explain how the beneficiary will generate sustainable income with this asset."
+                  className="mt-1 w-full rounded-lg border border-[#D8D5CC] px-3 py-2 text-sm focus:border-[#0F4C45] focus:outline-none"
+                />
+              </div>
 
-            <div className="flex justify-end gap-2 sm:col-span-2">
-              <button
-                type="submit"
-                disabled={busyId === 'new-claim'}
-                className="rounded-lg bg-[#0F4C45] px-4 py-2 text-sm font-medium text-white hover:bg-[#0B3A35] disabled:opacity-60"
-              >
-                {busyId === 'new-claim' ? 'Submitting...' : 'Submit Claim'}
-              </button>
-            </div>
-          </form>
+              <div className="flex justify-end gap-2 sm:col-span-2">
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="rounded-lg bg-[#0F4C45] px-4 py-2 text-sm font-medium text-white hover:bg-[#0B3A35] disabled:opacity-60"
+                >
+                  {submitting ? 'Submitting...' : 'Submit Claim'}
+                </button>
+              </div>
+            </form>
+          )}
         </Panel>
       )}
 
@@ -187,7 +229,7 @@ export default function ClaimsPage({ activeRole }) {
 
       <Panel
         title="Claims Ledger"
-        subtitle={`${state.claims.length} claim(s) recorded`}
+        subtitle={`${state.claims.length} claim(s) visible to your account`}
       >
         {state.loading ? (
           <LoadingState label="Loading claims pipeline..." />
@@ -197,6 +239,8 @@ export default function ClaimsPage({ activeRole }) {
           <DataTable
             rows={state.claims}
             rowKey="claim_id"
+            emptyTitle="No claims found"
+            emptyDescription="Submitted asset claims will appear here."
             columns={[
               {
                 key: 'claim_id',
@@ -229,35 +273,100 @@ export default function ClaimsPage({ activeRole }) {
               },
               {
                 key: 'actions',
-                header: activeRole === 'admin' ? 'Review' : '',
-                render: (row) =>
-                  activeRole === 'admin' && row.status === 'pending_review' ? (
-                    <div className="flex items-center gap-1.5">
+                header: role === 'donor' ? '' : 'Lifecycle Actions',
+                render: (row) => {
+                  if (role === 'admin') {
+                    return (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {row.status === 'pending_review' && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPendingDecision({ claim: row, nextStatus: 'approved' })
+                              }
+                              className="inline-flex items-center gap-1 rounded-md bg-[#0F4C45] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#0B3A35]"
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                              Approve
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPendingDecision({ claim: row, nextStatus: 'rejected' })
+                              }
+                              className="rounded-md border border-rose-200 px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50"
+                            >
+                              Reject
+                            </button>
+                          </>
+                        )}
+                        {row.status === 'approved' && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPendingDecision({ claim: row, nextStatus: 'in_transit' })
+                            }
+                            className="inline-flex items-center gap-1 rounded-md border border-[#DAD7CE] px-2.5 py-1 text-xs font-medium text-[#2A2D28] hover:bg-[#FAF9F6]"
+                          >
+                            <Truck className="h-3.5 w-3.5" />
+                            Mark In Transit
+                          </button>
+                        )}
+                        {(row.status === 'approved' || row.status === 'in_transit') && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPendingDecision({ claim: row, nextStatus: 'delivered' })
+                            }
+                            className="inline-flex items-center gap-1 rounded-md bg-teal-800 px-2.5 py-1 text-xs font-medium text-white hover:bg-teal-900"
+                          >
+                            <PackageCheck className="h-3.5 w-3.5" />
+                            Mark Delivered
+                          </button>
+                        )}
+                      </div>
+                    );
+                  }
+
+                  if (
+                    role === 'ngo' &&
+                    (row.status === 'approved' || row.status === 'in_transit')
+                  ) {
+                    return (
                       <button
                         type="button"
-                        disabled={busyId === row.claim_id}
-                        onClick={() => handleUpdateClaimStatus(row.claim_id, 'approved')}
-                        className="inline-flex items-center gap-1 rounded-md bg-[#0F4C45] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#0B3A35] disabled:opacity-60"
+                        onClick={() =>
+                          setPendingDecision({ claim: row, nextStatus: 'delivered' })
+                        }
+                        className="inline-flex items-center gap-1 rounded-md bg-[#0F4C45] px-2.5 py-1 text-xs font-medium text-white hover:bg-[#0B3A35]"
                       >
-                        <Check className="h-3.5 w-3.5" />
-                        Approve
+                        <PackageCheck className="h-3.5 w-3.5" />
+                        Confirm Delivery
                       </button>
-                      <button
-                        type="button"
-                        disabled={busyId === row.claim_id}
-                        onClick={() => handleUpdateClaimStatus(row.claim_id, 'rejected')}
-                        className="rounded-md border border-rose-200 px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-60"
-                      >
-                        Reject
-                      </button>
-                    </div>
-                  ) : null,
+                    );
+                  }
+
+                  return null;
+                },
               },
             ]}
           />
         )}
       </Panel>
+
+      <ConfirmDialog
+        open={Boolean(pendingDecision)}
+        title={`Update Claim ${pendingDecision?.claim?.claim_id}`}
+        message={`Set status to "${formatLabel(
+          pendingDecision?.nextStatus
+        )}"? This also synchronizes the linked asset lifecycle status.`}
+        confirmLabel={`Confirm ${formatLabel(pendingDecision?.nextStatus)}`}
+        tone={pendingDecision?.nextStatus === 'rejected' ? 'danger' : 'primary'}
+        busy={decisionBusy}
+        onConfirm={executeStatusDecision}
+        onCancel={() => setPendingDecision(null)}
+      />
     </div>
   );
 }
-

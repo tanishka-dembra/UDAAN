@@ -8,7 +8,6 @@ Every API error returns a consistent JSON structure:
     "details": null
   }
 }
-This makes frontend error handling predictable across all endpoints.
 """
 
 from typing import Any
@@ -33,6 +32,30 @@ class AppError(Exception):
         self.status_code = status_code
         self.details = details
         super().__init__(message)
+
+
+class UnauthorizedError(AppError):
+    """Raised when authentication credentials are missing, invalid, or expired."""
+
+    def __init__(self, message: str = "Authentication required.") -> None:
+        super().__init__(
+            message=message,
+            code="UNAUTHORIZED",
+            status_code=401,
+        )
+
+
+class ForbiddenError(AppError):
+    """Raised when an authenticated user lacks permission for an action."""
+
+    def __init__(
+        self, message: str = "You do not have permission to perform this action."
+    ) -> None:
+        super().__init__(
+            message=message,
+            code="FORBIDDEN",
+            status_code=403,
+        )
 
 
 class NotFoundError(AppError):
@@ -69,6 +92,18 @@ class DatabaseError(AppError):
         )
 
 
+class StorageError(AppError):
+    """Raised when S3 storage operations fail."""
+
+    def __init__(self, message: str, details: Any = None) -> None:
+        super().__init__(
+            message=message,
+            code="STORAGE_ERROR",
+            status_code=502,
+            details=details,
+        )
+
+
 def _error_payload(code: str, message: str, details: Any = None) -> dict[str, Any]:
     return {
         "error": {
@@ -100,7 +135,6 @@ def register_exception_handlers(app: FastAPI) -> None:
     async def handle_validation_error(
         _request: Request, exc: RequestValidationError
     ) -> JSONResponse:
-        # Summarize Pydantic validation errors in a frontend-friendly format
         formatted = [
             {
                 "field": ".".join(str(part) for part in err.get("loc", [])),
@@ -119,6 +153,7 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(Exception)
     async def handle_unexpected_error(_request: Request, _exc: Exception) -> JSONResponse:
+        # Never leak internal stack traces or AWS internals to API callers
         return JSONResponse(
             status_code=500,
             content=_error_payload(
@@ -126,4 +161,3 @@ def register_exception_handlers(app: FastAPI) -> None:
                 message="An unexpected server error occurred.",
             ),
         )
-

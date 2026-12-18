@@ -1,39 +1,42 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, IndianRupee, PackageCheck, Sparkles, Truck } from 'lucide-react';
+import { ArrowRight, Image as ImageIcon, IndianRupee, PackageCheck, Sparkles, Truck } from 'lucide-react';
 import PageHeader from '../components/layout/PageHeader';
 import DataTable from '../components/ui/DataTable';
 import { ErrorState, LoadingState } from '../components/ui/EmptyState';
 import Panel from '../components/ui/Panel';
 import StatCard from '../components/ui/StatCard';
 import StatusBadge from '../components/ui/StatusBadge';
-import { ROLES } from '../config/navigation';
-import { formatInr, formatLabel, udaanApi } from '../services/api';
+import { formatInr, formatLabel, resolveMediaUrl, udaanApi } from '../services/api';
 
 export default function DonorDashboard() {
-  const donorId = ROLES.donor.activePersonaId;
-  const [state, setState] = useState({ loading: true, error: null, assets: [], claims: [], impact: [] });
+  const [state, setState] = useState({
+    loading: true,
+    error: null,
+    summary: null,
+    assets: [],
+    claims: [],
+  });
 
   const loadDonorData = useCallback(async () => {
     setState((prev) => ({ ...prev, loading: true, error: null }));
     try {
-      const [assetsRes, claimsRes, impactRes] = await Promise.all([
-        udaanApi.listAssets({ donor_id: donorId }),
+      const [summaryRes, assetsRes, claimsRes] = await Promise.all([
+        udaanApi.getDashboardSummary(),
+        udaanApi.listAssets({ mine: true }),
         udaanApi.listClaims(),
-        udaanApi.listImpactRecords(),
       ]);
-      const donorAssetIds = new Set(assetsRes.items.map((a) => a.asset_id));
       setState({
         loading: false,
         error: null,
+        summary: summaryRes,
         assets: assetsRes.items,
-        claims: claimsRes.items.filter((c) => donorAssetIds.has(c.asset_id)),
-        impact: impactRes.items.filter((i) => donorAssetIds.has(i.asset_id)),
+        claims: claimsRes.items,
       });
     } catch (err) {
       setState((prev) => ({ ...prev, loading: false, error: err.message }));
     }
-  }, [donorId]);
+  }, []);
 
   useEffect(() => {
     loadDonorData();
@@ -42,16 +45,14 @@ export default function DonorDashboard() {
   if (state.loading) return <LoadingState label="Loading donor workspace..." />;
   if (state.error) return <ErrorState message={state.error} onRetry={loadDonorData} />;
 
-  const totalValue = state.assets.reduce((acc, a) => acc + Number(a.estimated_value_inr || 0), 0);
-  const deployedCount = state.assets.filter((a) => a.status === 'deployed').length;
-  const jobsSupported = state.impact.reduce((acc, r) => acc + Number(r.jobs_supported || 0), 0);
+  const metrics = state.summary?.metrics || {};
 
   return (
     <div>
       <PageHeader
         eyebrow="Donor Workspace"
         title="Turn Idle Equipment Into Livelihoods"
-        description="Track productive machinery you have contributed to UDAAN, review partner NGO claims, and follow verified monthly household income outcomes."
+        description="Track productive machinery you have contributed to UDAAN, upload equipment photos to S3, and monitor claims from verified NGOs."
         actions={
           <Link
             to="/assets"
@@ -66,28 +67,28 @@ export default function DonorDashboard() {
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="My Contributed Assets"
-          value={state.assets.length}
-          hint="Equipment batches registered under your org"
+          value={metrics.total_assets || 0}
+          hint={`${metrics.available_assets || 0} currently available for claims`}
           icon={PackageCheck}
           accent="teal"
         />
         <StatCard
           label="Estimated Asset Value"
-          value={formatInr(totalValue)}
+          value={formatInr(metrics.total_asset_value_inr)}
           hint="Productive capital unlocked for communities"
           icon={IndianRupee}
           accent="terracotta"
         />
         <StatCard
-          label="Active NGO Claims"
-          value={state.claims.length}
-          hint={`${deployedCount} batch(es) currently deployed in field`}
+          label="Claims On My Assets"
+          value={metrics.total_claims || 0}
+          hint={`${metrics.deployed_assets || 0} batch(es) deployed in field`}
           icon={Truck}
           accent="slate"
         />
         <StatCard
           label="Livelihoods Supported"
-          value={jobsSupported || '—'}
+          value={metrics.total_jobs_supported || 0}
           hint="Recorded from deployed asset impact logs"
           icon={Sparkles}
           accent="emerald"
@@ -101,23 +102,38 @@ export default function DonorDashboard() {
           className="lg:col-span-2"
           action={
             <Link to="/assets" className="text-xs font-semibold text-[#0F4C45] hover:underline">
-              Open Asset Bank
+              Manage &amp; Upload Photos
             </Link>
           }
         >
           <DataTable
             rows={state.assets}
             rowKey="asset_id"
+            emptyTitle="No assets listed yet"
+            emptyDescription="Click 'List Productive Asset' to contribute equipment and upload photos."
             columns={[
               {
                 key: 'title',
                 header: 'Asset',
                 render: (row) => (
-                  <div>
-                    <p className="font-medium text-[#1C1E1B]">{row.title}</p>
-                    <p className="text-xs text-[#6B7069]">
-                      {formatLabel(row.category)} · Qty {row.quantity} · {row.location}
-                    </p>
+                  <div className="flex items-center gap-3">
+                    {row.image_url ? (
+                      <img
+                        src={resolveMediaUrl(row.image_url)}
+                        alt={row.title}
+                        className="h-10 w-10 shrink-0 rounded-lg border border-[#E6E4DD] object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-dashed border-[#D8D5CC] bg-[#FAF9F6] text-[#8E938B]">
+                        <ImageIcon className="h-4 w-4" />
+                      </div>
+                    )}
+                    <div>
+                      <p className="font-medium text-[#1C1E1B]">{row.title}</p>
+                      <p className="text-xs text-[#6B7069]">
+                        {formatLabel(row.category)} · Qty {row.quantity} · {row.location}
+                      </p>
+                    </div>
                   </div>
                 ),
               },
@@ -140,28 +156,42 @@ export default function DonorDashboard() {
         </Panel>
 
         <Panel
-          title="Stage 2 & 3 Roadmap"
-          subtitle="Planned AWS integrations for Donor workflows"
+          title="Recent Claims Against My Assets"
+          subtitle="NGOs requesting your equipment"
+          action={
+            <Link to="/claims" className="text-xs font-semibold text-[#0F4C45] hover:underline">
+              View All
+            </Link>
+          }
         >
-          <div className="space-y-4 text-xs leading-relaxed text-[#4E534C]">
-            <div className="rounded-lg bg-[#FAF9F6] p-3.5 ring-1 ring-[#EAE7DF]">
-              <p className="font-semibold text-[#1C1E1B]">Amazon S3 Condition Proof</p>
-              <p className="mt-1">
-                Presigned URL uploads for machine photos and inspection certificates
-                will connect directly to <code className="font-mono">image_s3_key</code>.
+          <div className="space-y-3">
+            {state.claims.slice(0, 4).map((claim) => (
+              <div
+                key={claim.claim_id}
+                className="rounded-lg border border-[#ECE9E1] bg-[#FAF9F6] p-3.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-xs font-semibold text-[#0F4C45]">
+                    {claim.claim_id}
+                  </span>
+                  <StatusBadge status={claim.status} />
+                </div>
+                <p className="mt-2 text-xs leading-relaxed text-[#383C36]">
+                  {claim.purpose_summary}
+                </p>
+                <p className="mt-2 text-[11px] text-[#6B7069]">
+                  Asset {claim.asset_id} · NGO {claim.ngo_id}
+                </p>
+              </div>
+            ))}
+            {state.claims.length === 0 && (
+              <p className="text-xs text-[#6B7069]">
+                No NGO claims have been submitted for your assets yet.
               </p>
-            </div>
-            <div className="rounded-lg bg-[#FAF9F6] p-3.5 ring-1 ring-[#EAE7DF]">
-              <p className="font-semibold text-[#1C1E1B]">Amazon Bedrock Matching</p>
-              <p className="mt-1">
-                Automated asset-to-beneficiary skill compatibility scoring will highlight
-                the highest-impact NGO requests first.
-              </p>
-            </div>
+            )}
           </div>
         </Panel>
       </div>
     </div>
   );
 }
-

@@ -1,79 +1,103 @@
-import { useEffect, useState } from 'react';
-import {
-  BrowserRouter,
-  Navigate,
-  Route,
-  Routes,
-  useNavigate,
-} from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import ProtectedRoute from './components/auth/ProtectedRoute';
 import AppShell from './components/layout/AppShell';
 import { ROLES } from './config/navigation';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import AdminDashboard from './pages/AdminDashboard';
 import AssetsPage from './pages/AssetsPage';
 import BeneficiariesPage from './pages/BeneficiariesPage';
 import ClaimsPage from './pages/ClaimsPage';
 import DonorDashboard from './pages/DonorDashboard';
 import ImpactPage from './pages/ImpactPage';
+import LoginPage from './pages/LoginPage';
 import NgoDashboard from './pages/NgoDashboard';
-import { udaanApi } from './services/api';
+import RegisterPage from './pages/RegisterPage';
 
-function UdaanRouter() {
-  const [activeRole, setActiveRole] = useState('admin');
-  const [health, setHealth] = useState(null);
-  const navigate = useNavigate();
+function HomeRedirect() {
+  const { user, loading, isAuthenticated } = useAuth();
+  if (loading) return null;
+  if (!isAuthenticated) return <Navigate to="/login" replace />;
+  return <Navigate to={ROLES[user.role]?.defaultPath || '/login'} replace />;
+}
 
-  useEffect(() => {
-    let active = true;
-    udaanApi
-      .getHealth()
-      .then((res) => {
-        if (active) setHealth(res);
-      })
-      .catch(() => {
-        if (active) setHealth({ status: 'offline' });
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const handleRoleChange = (nextRole) => {
-    setActiveRole(nextRole);
-    navigate(ROLES[nextRole]?.defaultPath || '/admin');
-  };
-
+function ProtectedLayout({ allowedRoles, children }) {
   return (
-    <AppShell
-      activeRole={activeRole}
-      onRoleChange={handleRoleChange}
-      health={health}
-    >
-      <Routes>
-        <Route path="/" element={<Navigate to="/admin" replace />} />
-        <Route path="/donor" element={<DonorDashboard />} />
-        <Route path="/ngo" element={<NgoDashboard />} />
-        <Route path="/admin" element={<AdminDashboard />} />
-        <Route path="/assets" element={<AssetsPage activeRole={activeRole} />} />
-        <Route
-          path="/beneficiaries"
-          element={<BeneficiariesPage activeRole={activeRole} />}
-        />
-        <Route path="/claims" element={<ClaimsPage activeRole={activeRole} />} />
-        <Route path="/impact" element={<ImpactPage />} />
-        <Route
-          path="*"
-          element={<Navigate to={ROLES[activeRole]?.defaultPath || '/admin'} replace />}
-        />
-      </Routes>
-    </AppShell>
+    <ProtectedRoute allowedRoles={allowedRoles}>
+      <AppShell>{children}</AppShell>
+    </ProtectedRoute>
   );
 }
 
 export default function App() {
   return (
-    <BrowserRouter>
-      <UdaanRouter />
-    </BrowserRouter>
+    <AuthProvider>
+      <BrowserRouter>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegisterPage />} />
+          <Route path="/" element={<HomeRedirect />} />
+
+          <Route
+            path="/donor"
+            element={
+              <ProtectedLayout allowedRoles={['donor']}>
+                <DonorDashboard />
+              </ProtectedLayout>
+            }
+          />
+          <Route
+            path="/ngo"
+            element={
+              <ProtectedLayout allowedRoles={['ngo']}>
+                <NgoDashboard />
+              </ProtectedLayout>
+            }
+          />
+          <Route
+            path="/admin"
+            element={
+              <ProtectedLayout allowedRoles={['admin']}>
+                <AdminDashboard />
+              </ProtectedLayout>
+            }
+          />
+
+          <Route
+            path="/assets"
+            element={
+              <ProtectedLayout allowedRoles={['donor', 'ngo', 'admin']}>
+                <AssetsPage />
+              </ProtectedLayout>
+            }
+          />
+          <Route
+            path="/beneficiaries"
+            element={
+              <ProtectedLayout allowedRoles={['ngo', 'admin']}>
+                <BeneficiariesPage />
+              </ProtectedLayout>
+            }
+          />
+          <Route
+            path="/claims"
+            element={
+              <ProtectedLayout allowedRoles={['donor', 'ngo', 'admin']}>
+                <ClaimsPage />
+              </ProtectedLayout>
+            }
+          />
+          <Route
+            path="/impact"
+            element={
+              <ProtectedLayout allowedRoles={['donor', 'ngo', 'admin']}>
+                <ImpactPage />
+              </ProtectedLayout>
+            }
+          />
+
+          <Route path="*" element={<HomeRedirect />} />
+        </Routes>
+      </BrowserRouter>
+    </AuthProvider>
   );
 }
-

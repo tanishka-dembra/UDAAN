@@ -1,11 +1,21 @@
-"""Routes for Livelihood Impact Records tracking monthly income outcomes."""
+"""Routes for Livelihood Impact Records tracking post-deployment outcomes."""
+
+from typing import Any
 
 from fastapi import APIRouter, Depends, Query, status
 
 from app.core.config import Settings, get_settings
-from app.repositories.base import get_repositories, utc_now_iso
+from app.core.dependencies import (
+    get_current_user,
+    get_repos,
+    get_storage_service,
+    require_roles,
+)
+from app.repositories.base import TableRepository
 from app.schemas.common import ListResponse
 from app.schemas.impact import ImpactRecordCreate, ImpactRecordResponse
+from app.services.domain_service import DomainService
+from app.services.storage_service import StorageService
 
 router = APIRouter(prefix="/impact", tags=["Impact"])
 
@@ -13,47 +23,36 @@ router = APIRouter(prefix="/impact", tags=["Impact"])
 @router.get(
     "",
     response_model=ListResponse[ImpactRecordResponse],
-    summary="List livelihood impact records",
+    summary="List role-scoped livelihood impact records",
 )
 def list_impact_records(
     ngo_id: str | None = Query(default=None),
     beneficiary_id: str | None = Query(default=None),
     asset_id: str | None = Query(default=None),
+    current_user: dict[str, Any] = Depends(get_current_user),
+    repos: dict[str, TableRepository] = Depends(get_repos),
+    storage: StorageService = Depends(get_storage_service),
     settings: Settings = Depends(get_settings),
 ) -> ListResponse[ImpactRecordResponse]:
-    repo = get_repositories(settings)["impact"]
-    items = repo.list_items(
-        {"ngo_id": ngo_id, "beneficiary_id": beneficiary_id, "asset_id": asset_id}
+    items = DomainService(repos, storage).list_impact(
+        current_user=current_user,
+        ngo_id=ngo_id,
+        beneficiary_id=beneficiary_id,
+        asset_id=asset_id,
     )
     return ListResponse(items=items, total=len(items), data_source=settings.data_source)
-
-
-@router.get(
-    "/{impact_id}",
-    response_model=ImpactRecordResponse,
-    summary="Get impact record by ID",
-)
-def get_impact_record(impact_id: str, settings: Settings = Depends(get_settings)) -> dict:
-    return get_repositories(settings)["impact"].get_by_id(impact_id)
 
 
 @router.post(
     "",
     response_model=ImpactRecordResponse,
     status_code=status.HTTP_201_CREATED,
-    summary="Record monthly livelihood impact for a deployed asset",
+    summary="Record monthly livelihood impact (NGO or Admin)",
 )
 def create_impact_record(
-    payload: ImpactRecordCreate, settings: Settings = Depends(get_settings)
-) -> dict:
-    repos = get_repositories(settings)
-    repos["claims"].get_by_id(payload.claim_id)
-    repos["assets"].get_by_id(payload.asset_id)
-    repos["beneficiaries"].get_by_id(payload.beneficiary_id)
-
-    record = {
-        **payload.model_dump(),
-        "recorded_at": utc_now_iso(),
-    }
-    return repos["impact"].create_item(record)
-
+    payload: ImpactRecordCreate,
+    current_user: dict[str, Any] = Depends(require_roles("ngo", "admin")),
+    repos: dict[str, TableRepository] = Depends(get_repos),
+    storage: StorageService = Depends(get_storage_service),
+) -> dict[str, Any]:
+    return DomainService(repos, storage).create_impact(payload, current_user)

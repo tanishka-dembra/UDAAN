@@ -16,7 +16,8 @@ ReadinessStatus = Literal["verified", "training", "matched", "active"]
 
 
 class BeneficiaryCreate(UdaanSchema):
-    ngo_id: str = Field(..., min_length=3, max_length=64)
+    # Optional for NGOs: backend binds ngo_id from the authenticated NGO user
+    ngo_id: str | None = Field(default=None, min_length=3, max_length=64)
     full_name: str = Field(..., min_length=2, max_length=140)
     demographic_group: DemographicGroup
     skill_focus: str = Field(..., min_length=3, max_length=200)
@@ -36,4 +37,3 @@ class BeneficiaryResponse(UdaanSchema):
     monthly_income_baseline_inr: int
     created_at: str
     updated_at: str
-
