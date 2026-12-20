@@ -23,10 +23,7 @@ _type_serializer = TypeSerializer()
 
 def _serialize_dynamodb_map(data: dict[str, Any]) -> dict[str, Any]:
     """Convert a Python dict into a DynamoDB low-level AttributeValue map."""
-    return {
-        key: _type_serializer.serialize(value)
-        for key, value in to_dynamodb_item(data).items()
-    }
+    return to_dynamodb_item(data)
 
 
 def _raise_for_transaction_error(
@@ -852,3 +849,4 @@ def get_repositories(settings: Settings | None = None) -> dict[str, TableReposit
             settings=cfg,
         ),
     }
+

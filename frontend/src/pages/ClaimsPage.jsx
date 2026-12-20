@@ -56,9 +56,7 @@ export default function ClaimsPage() {
       });
       setForm((prev) => ({
         ...prev,
-        asset_id: avail.some((a) => a.asset_id === prev.asset_id)
-          ? prev.asset_id
-          : avail[0]?.asset_id || '',
+        asset_id: prev.asset_id || avail[0]?.asset_id || '',
         beneficiary_id: bens.some((b) => b.beneficiary_id === prev.beneficiary_id)
           ? prev.beneficiary_id
           : bens[0]?.beneficiary_id || '',
@@ -194,6 +192,9 @@ export default function ClaimsPage() {
                   onChange={(e) => setForm({ ...form, asset_id: e.target.value })}
                   className="mt-1 w-full rounded-lg border border-[#D8D5CC] bg-white px-3 py-2 text-sm focus:border-[#0F4C45] focus:outline-none disabled:opacity-60"
                 >
+                  {form.asset_id && !state.availableAssets.some((a) => a.asset_id === form.asset_id) && (
+                    <option value={form.asset_id}>{form.asset_id} (Unavailable)</option>
+                  )}
                   {state.availableAssets.map((a) => (
                     <option key={a.asset_id} value={a.asset_id}>
                       {a.title} ({a.asset_id})
@@ -398,3 +399,5 @@ export default function ClaimsPage() {
     </div>
   );
 }
+
+
