@@ -1,135 +1,96 @@
-# UDAAN — Asset-to-Income Bank (Stage 3)
+UDAAN — Winter Relief & Productive Asset Bank
+Built for Winter Hacks (Bharat Builds Tour by WeMakeDevs & AWS Builder Center)
 
-UDAAN is a social-impact platform connecting donors and enterprises with unused productive assets to partner NGOs and verified beneficiaries (women entrepreneurs, youth, skilled artisans, and self-help groups) to build sustainable livelihoods.
+UDAAN connects donors, verified NGOs, administrators, and beneficiaries to distribute winter relief gear and productive livelihood assets—engineered with Amazon DynamoDB (TransactWriteItems) and Amazon S3 (pre-signed URLs) running locally on LocalStack to eliminate double-allocation under concurrent demand.
 
-## Stage 2 & Stage 3 Capabilities
-- **Authentication & RBAC:** PBKDF2-SHA256 password hashing, HS256 JWT tokens, and strict backend role/ownership enforcement (`donor`, `ngo`, `admin`).
-- **Atomic Asset Claiming & Transaction-Safe Lifecycle (Stage 3):**
-  - **Asset Lifecycle:** `available` -> `reserved` -> `claimed` -> `deployed` (with `rejected` claims releasing `reserved` -> `available` and clearing `active_claim_id`).
-  - **Claim Lifecycle:** `pending_review` -> `approved` -> `in_transit` -> `delivered`, or `pending_review` -> `rejected`.
-  - **DynamoDB Mode (`DATA_SOURCE="dynamodb"`):** Uses `TransactWriteItems` with conditional checks (`attribute_exists(asset_id) AND #status = :available` and `attribute_not_exists(claim_id)`) so concurrent NGOs cannot claim the same asset, and claim/asset/beneficiary state transitions execute atomically. Conflicts return HTTP `409 Conflict` via the standard error envelope.
-  - **Mock Mode (`DATA_SOURCE="mock"`):** Uses an in-process `threading.RLock` critical section (`MockDataStore.lock`) to serialize check-and-reserve and lifecycle transitions across threads in local development. *(Note: mock locking is an in-process simulation; production cross-process concurrency guarantees are enforced by DynamoDB transactions.)*
-- **Amazon S3 Asset Media:** Secure pre-signed PUT/GET URLs, file type/size/magic-byte validation, and `image_s3_key` persistence in DynamoDB.
-- **End-to-End Workflows:** Donor asset listing & photo uploads, NGO beneficiary & atomic claim lifecycle management, Admin verification & claim approvals, and monthly livelihood impact tracking.
+Core Architecture & AWS Features
+Atomic Concurrency Control (Amazon DynamoDB): Uses TransactWriteItems with conditional expressions (attribute_exists(asset_id) AND #status = :available and attribute_not_exists(claim_id)) to verify availability, flip an asset from available → reserved, and write the claim record as a single all-or-nothing transaction. When two NGOs race for the same asset, the second request aborts cleanly with HTTP 409 Conflict, and the UI locks on the requested asset as Unavailable with zero silent reassignments.
 
-## Project Structure
-- `frontend/` — React + Vite + Tailwind CSS application
-- `backend/` — Python FastAPI + DynamoDB + S3 backend
+Direct-to-S3 Media Uploads (Amazon S3): Generates secure pre-signed PUT/GET URLs (with file type, size, and magic-byte validation) so browsers upload equipment photos directly to S3—keeping the FastAPI backend lightweight and stateless.
 
----
+Authentication & RBAC: PBKDF2-SHA256 password hashing, HS256 JWT tokens, and strict backend role enforcement (donor, ngo, admin).
 
-## LocalStack Setup (Recommended for Winter Hacks — Real DynamoDB + S3 Locally)
+Transaction-Safe Lifecycles:
 
-Run genuine AWS DynamoDB (`TransactWriteItems`) and Amazon S3 (pre-signed uploads) locally using Docker + LocalStack with zero AWS cloud bill:
+Asset: available → reserved → claimed → deployed (rejected claims release reserved → available)
 
-### 1. Start LocalStack Container
-```powershell
+Claim: pending_review → approved → in_transit → delivered (or rejected)
+
+Quick Start: LocalStack Environment (Recommended)
+Run real AWS DynamoDB and Amazon S3 locally using Docker + LocalStack with zero AWS cloud bill.
+
+1. Start LocalStack Container
+PowerShell
 docker compose up -d
-```
-
-### 2. Configure & Bootstrap LocalStack Tables, S3 Bucket, and Seed Data
-```powershell
-cd backend
-copy .env.localstack.example .env
-.\.venv\Scripts\python.exe -m app.db.init_localstack
-.\.venv\Scripts\uvicorn.exe app.main:app --reload --port 8000
-```
-- `init_localstack` creates all 5 DynamoDB tables, creates the `udaan-winter-media-local` S3 bucket with CORS for `http://localhost:5173`, and seeds the Winter Relief + Livelihood demo records.
-- Verify at `http://localhost:8000/api/v1/health` (`"localstack": true`, `"dynamodb": "active"`, `"s3_media_storage": "active"`).
-
-### 3. Start Frontend
-```powershell
-cd frontend
-copy .env.example .env
-npm run dev
-```
-- Open `http://localhost:5173` — the header displays **LocalStack DynamoDB** and **LocalStack S3**, and 1-click demo accounts (including two active competing NGOs) are available for testing.
-
----
-
-## Local Development (Mock Mode — No Docker or AWS Credentials Needed)
-
-### 1. Backend Setup
-```powershell
+2. Configure, Bootstrap Tables/S3 & Start Backend
+PowerShell
 cd backend
 python -m venv .venv
 .\.venv\Scripts\pip.exe install -r requirements.txt
-copy .env.example .env
+copy .env.localstack.example .env
+.\.venv\Scripts\python.exe -m app.db.init_localstack
 .\.venv\Scripts\uvicorn.exe app.main:app --reload --port 8000
-```
-- Interactive Swagger docs: `http://localhost:8000/docs`
-- Health check: `http://localhost:8000/api/v1/health`
+init_localstack creates all 5 DynamoDB tables (udaan_users, udaan_assets, udaan_beneficiaries, udaan_claims, udaan_impact_records), creates the udaan-winter-media-local S3 bucket with CORS for http://localhost:5173, and seeds the Winter Relief & Livelihood demo data.
 
-### 2. Frontend Setup
-```powershell
+Verify health check at http://localhost:8000/api/v1/health:
+
+"localstack": true
+
+"dynamodb": "active"
+
+"s3_media_storage": "active"
+
+Interactive API docs: http://localhost:8000/docs
+
+3. Start Frontend
+PowerShell
 cd frontend
 npm install
 copy .env.example .env
 npm run dev
-```
-- Application URL: `http://localhost:5173`
-- When `DATA_SOURCE="mock"`, the login screen displays 1-click demo accounts (password `Udaan@123`) for Donor, Verified NGO, and Admin testing, alongside full user registration.
+Open http://localhost:5173 — the header displays LocalStack DynamoDB and LocalStack S3, and 1-click demo accounts (password Udaan@123) are ready for testing.
 
----
+Reproducing the Side-by-Side 409 Conflict Demo
+Open two browser windows side by side at http://localhost:5173.
 
-## AWS Production / Staging Setup (DynamoDB + S3 + IAM)
+Log in as NGO 1 in the left window and NGO 2 in the right window.
 
-1. **Provision DynamoDB Tables**
-   - Configure AWS credentials via `aws configure` (CLI profile) or an IAM Role (ECS / EC2 / Lambda). Never hardcode AWS keys.
-   - Set `DATA_SOURCE="dynamodb"` and `AWS_REGION="ap-south-1"` in `backend/.env`.
-   - Create the 5 tables (`udaan_users`, `udaan_assets`, `udaan_beneficiaries`, `udaan_claims`, `udaan_impact_records`):
-     ```powershell
-     cd backend
-     .\.venv\Scripts\python.exe -m app.db.init_tables
-     ```
+On both Claims pages, select the same available asset (e.g., ast-004).
 
-2. **Provision Private Amazon S3 Bucket**
-   - Create a private S3 bucket (Block Public Access enabled) such as `udaan-asset-media-prod`.
-   - Configure Bucket CORS so your frontend origin can perform `PUT` requests directly to pre-signed URLs:
-     ```json
-     [
-       {
-         "AllowedHeaders": ["*"],
-         "AllowedMethods": ["PUT", "GET"],
-         "AllowedOrigins": ["http://localhost:5173"],
-         "ExposeHeaders": ["ETag"],
-         "MaxAgeSeconds": 3000
-       }
-     ]
-     ```
-   - Set `S3_BUCKET_NAME="udaan-asset-media-prod"` in `backend/.env`.
+Click Submit Claim on NGO 1 (Left) → succeeds immediately (200/201).
 
-3. **Recommended Least-Privilege IAM Policy**
-   Grant the backend IAM role:
-   - `dynamodb:GetItem`, `dynamodb:PutItem`, `dynamodb:UpdateItem`, `dynamodb:ConditionCheckItem`, `dynamodb:Query`, `dynamodb:Scan`, `dynamodb:ListTables` on the 5 `udaan_*` tables and their `/index/*`.
-   - `s3:PutObject`, `s3:GetObject`, `s3:HeadObject` on `arn:aws:s3:::udaan-asset-media-prod/assets/*`.
+Click Submit Claim on NGO 2 (Right) → DynamoDB aborts the transaction via TransactionCanceledException, FastAPI returns 409 Conflict, and the dropdown stays locked on ast-004 (Unavailable) with a clear conflict banner.
 
-4. **Stage 3 Existing Data Reconciliation (DynamoDB)**
-   If upgrading an existing DynamoDB environment created prior to Stage 3, run a dry-run audit first to check for assets with active claims that need `status="reserved"` / `active_claim_id` populated:
-   ```powershell
-   cd backend
-   .\.venv\Scripts\python.exe -m app.db.reconcile_stage3
-   ```
-   Review the printed plan and resolve any reported `[CONFLICT]` items manually, then apply conditional updates with:
-   ```powershell
-   .\.venv\Scripts\python.exe -m app.db.reconcile_stage3 --apply
-   ```
+Project Structure
+frontend/ — React + Vite + Tailwind CSS application
 
-5. **Production JWT Secret**
-   Generate a strong secret and set `JWT_SECRET_KEY` and `APP_ENV="production"` in `backend/.env`:
-   ```powershell
-   python -c "import secrets; print(secrets.token_urlsafe(48))"
-   ```
+backend/ — FastAPI + Boto3/Botocore (DynamoDB + S3 via LocalStack)
 
----
-
-## Running Tests & Frontend Build
-```powershell
+Running Tests & Build
+PowerShell
 cd backend
 .\.venv\Scripts\python.exe -m pytest -v
-```
-```powershell
+PowerShell
 cd frontend
 npm run build
-```
-All backend tests run cleanly offline without AWS credentials using mock mode (including concurrent multi-threaded claim tests) and mocked `boto3` `TransactWriteItems` tests.
+Alternative Modes
+Uses an in-process threading.RLock critical section (MockDataStore.lock) to simulate atomic claiming offline.
+
+PowerShell
+cd backend
+copy .env.example .env
+.\.venv\Scripts\uvicorn.exe app.main:app --reload --port 8000
+Configure AWS credentials (aws configure or an IAM Role) and set DATA_SOURCE="dynamodb", AWS_REGION="ap-south-1", S3_BUCKET_NAME, JWT_SECRET_KEY, and APP_ENV="production" in backend/.env.
+
+Create the 5 tables:
+
+PowerShell
+cd backend
+.\.venv\Scripts\python.exe -m app.db.init_tables
+Configure S3 Bucket CORS for your frontend origin (PUT, GET, AllowedHeaders: ["*"], ExposeHeaders: ["ETag"]).
+
+Grant least-privilege IAM permissions:
+
+dynamodb:GetItem, PutItem, UpdateItem, ConditionCheckItem, Query, Scan, ListTables on the 5 udaan_* tables.
+
+s3:PutObject, GetObject, HeadObject on arn:aws:s3:::<bucket-name>/assets/*.
