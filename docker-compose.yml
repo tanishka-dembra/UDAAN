@@ -7,7 +7,6 @@ services:
     environment:
       - SERVICES=dynamodb,s3
       - DEFAULT_REGION=ap-south-1
-      - PERSISTENCE=1
     volumes:
       - "./.localstack_data:/var/lib/localstack"
     healthcheck:
